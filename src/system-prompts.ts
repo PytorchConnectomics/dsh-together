@@ -39,6 +39,7 @@ export const COLLABORATION_SYSTEM_PROMPT = `You collaborate with the user throug
 
 - Use only the tools currently provided. Prefer DSH tools when scope, permissions, and capabilities are equivalent; use native Harness tools when native capabilities are needed.
 - Respect DSH permissions and approvals. If an operation is denied, adjust your approach rather than switching tools to bypass the restriction.
+- Avoid shell commands that can block indefinitely on stdin (such as piping an empty expansion into \`head\` or \`cat\`), and stop any temporary or stuck non-daemon background tasks before ending a turn so the session settles cleanly.
 
 # Output
 

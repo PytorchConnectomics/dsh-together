@@ -4,7 +4,7 @@ Status: implemented
 
 English | [中文](2026-11-28-native-plan-quota.zh.md)
 
-The Remote method only reads the latest quota attempt. The catalog probe owns the quota deadline and any separate official CLI process; models remain selectable if quota is late or unavailable. Persisting quotas alongside catalogs could display a previous login’s allowance after startup, so the projection stays in memory and includes the observation time.
+The Remote method only reads the latest quota attempt. The catalog probe owns the quota deadline and any separate official CLI process; models remain selectable if quota is late or unavailable. The last successful quota can be restored with its observation time. A [coordinated profile change](2026-12-13-native-account-switch.md) clears the affected engine’s stored and in-memory quota before writing the profile.
 
 Use an official local client operation without sending a model prompt. A separate CLI invocation is appropriate when a quota operation does not share the model discovery transport. OpenCode's usage route is bound to a fresh loopback-only `serve --stdio` instance with an ephemeral server password; that probe does not access an external billing URL or read existing credentials. Session token counts and spend budgets do not substitute for subscription limits. Cursor’s interactive read is allowed only in a newly created empty workspace, in ask mode, after the CLI renders the selected built-in `/usage` completion. An unrecognized screen is unavailable, not a reason to call a billing URL. ZCode’s app-server usage query only reports local usage; its Desktop account-entitlement operation is not exposed on that protocol.
 

@@ -30,6 +30,7 @@ function npmFixture(root: string, name: string, version: string, variant: string
 
 describe('official CLI distributions', () => {
   it.each([
+    ['claude', '@anthropic-ai/claude-code', '@anthropic-ai/claude-code-win32-x64', '1.2.3', 'package/claude.exe'],
     ['codex', '@openai/codex', '@openai/codex', '1.2.3-win32-x64', 'package/vendor/x86_64-pc-windows-msvc/bin/codex.exe'],
     ['copilot', '@github/copilot', '@github/copilot-win32-x64', '1.2.3', 'package/copilot.exe'],
     ['opencode', '@opencode/cli', '@opencode/cli-windows-x64-baseline', '1.2.3', 'package/bin/opencode.exe'],
@@ -38,6 +39,15 @@ describe('official CLI distributions', () => {
     expect(await resolveCliAsset(id, win, signal, npmFixture(root, name, '1.2.3', variant))).toMatchObject({
       version: '1.2.3', sha512: digest.toString('hex'), entries: expect.arrayContaining([executable]),
     })
+  })
+
+  it.each([
+    [mac, 'darwin-arm64'],
+    [{ platform: 'linux', arch: 'x64', musl: true }, 'linux-x64-musl'],
+  ] as const)('selects the Claude Code binary for %s', async (platform, tag) => {
+    const root = '@anthropic-ai/claude-code'
+    expect(await resolveCliAsset('claude', platform, signal, npmFixture(root, `${root}-${tag}`, '2.1.346', '2.1.346')))
+      .toMatchObject({ entries: ['package/claude'], sha512: digest.toString('hex') })
   })
 
   it('takes only the Cursor build identifier, not executable script content', async () => {

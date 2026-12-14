@@ -902,4 +902,31 @@ describe('DshTurnProjector live attempts', () => {
       { type: 'end', index: 1, outcome: { kind: 'committed', eventType: 'assistant/message', seq: messages[1]?.seq } },
     ])
   })
+
+  it('commits flushed final text on abort/failure so the streamed answer survives reload', () => {
+    const session = testSession('/tmp/federated-projector', 'projector-abort-flushed')
+    session.append('turn/start', { turn: 1 })
+    const frames: AssistantStreamFrame[] = []
+    const projector = new DshTurnProjector(session, 1, 1, 'antigravity', 'gemini-4-neon', {
+      emitFrame: frame => { frames.push(frame) },
+      nextRevision: (() => { let r = 0; return () => ++r })(),
+    })
+    projector.begin([user('install plugin')])
+    projector.accept({ type: 'tool-started', id: 'call-1', name: 'bash', arguments: { command: 'git status' } })
+    projector.accept({ type: 'tool-completed', id: 'call-1', output: 'clean', isError: false })
+    projector.accept({ type: 'assistant-delta', id: 'acp:1:0', text: 'Installed successfully.' })
+    // ACP flushes buffered text right before abort propagates into projector.fail().
+    projector.accept({ type: 'assistant', id: 'acp:1:0', phase: 'final', content: [{ type: 'text', text: 'Installed successfully.' }] })
+    projector.fail(new Error('user aborted hung prompt'))
+    session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+
+    const messages = session.snapshotEvents().filter(event => event.type === 'assistant/message')
+    const finalMsg = messages.at(-1)
+    expect(finalMsg?.data.message.content).toEqual([{ type: 'text', text: 'Installed successfully.' }])
+    expect(frameOutline(frames)).toEqual([
+      { type: 'start', turn: 1, step: 2 },
+      { type: 'chunk', index: 0, chunk: { type: 'text-delta', index: 0, text: 'Installed successfully.' } },
+      { type: 'end', index: 1, outcome: { kind: 'committed', eventType: 'assistant/message', seq: finalMsg?.seq } },
+    ])
+  })
 })

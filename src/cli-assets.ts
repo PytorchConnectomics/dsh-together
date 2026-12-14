@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { CliHarnessId } from './cli-install-contract.ts'
 
 export const cliChannels = {
+  claude: { url: 'https://code.claude.com/docs/en/setup', name: 'npm · @anthropic-ai/claude-code', npm: '@anthropic-ai/claude-code' },
   codex: { url: 'https://developers.openai.com/codex/cli/', name: 'npm · @openai/codex', npm: '@openai/codex' },
   copilot: { url: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli', name: 'npm · @github/copilot', npm: '@github/copilot' },
   opencode: { url: 'https://opencode.ai/docs/cli/', name: 'npm · @opencode/cli', npm: '@opencode/cli' },
@@ -55,6 +56,8 @@ function npmNative(id: CliHarnessId, version: string, { platform, arch, musl }: 
   const suffix = platform === 'win32' ? '.exe' : ''
   const tag = `${platform}-${arch}`
   switch (id) {
+    case 'claude':
+      return { name: `@anthropic-ai/claude-code-${tag}${musl ? '-musl' : ''}`, version, entries: [`claude${suffix}`] }
     case 'codex': {
       const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64'
       const target = platform === 'darwin' ? 'apple-darwin' : platform === 'linux' ? 'unknown-linux-musl' : 'pc-windows-msvc'

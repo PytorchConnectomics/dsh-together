@@ -8,6 +8,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { IconRefreshOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { ClaudeRuntime } from '../runtime-paths.ts'
 import type { HarnessRuntimeDetails } from '../contracts.ts'
 import type { FederatedRuntimeStatus } from '../invocations.ts'
 import { GLYPH_CHEVRON } from './glyphs.ts'
@@ -63,7 +64,7 @@ export function RuntimeComponentSection({ t, harness, status, loading, failed, n
   return <div className={css.section} role="group" aria-labelledby={titleId} aria-busy={loading}>
     <div className={css.head}>
       <h4 className={css.title} id={titleId}>{t('manage.runtimeComponent')}</h4>
-      {status?.transport === undefined ? null : <span className={css.transport}>{t(`manage.transport.${status.transport}`)}</span>}
+      {status?.transport === undefined ? null : <span className={css.transport}>{t(`manage.transport.${status.transport}`)}{facts?.sdkVersion === undefined ? null : ` ${facts.sdkVersion}`}</span>}
       <button type="button" className={`${rows.textButton} ${css.refresh}`} aria-label={`${harness} ${t('manage.check')}`}
         disabled={checkDisabled} onClick={onCheck}>
         <IconRefreshOutlineRegular size={13} />{t('manage.check')}
@@ -93,7 +94,7 @@ interface EditorProps {
   readonly label: string
   readonly saved: string
   readonly applied: string
-  readonly kind: 'zcode' | 'cursor' | 'cli'
+  readonly kind: 'zcode' | 'cursor' | 'cli' | 'claude'
   readonly disabled: boolean
   readonly failed: boolean
   readonly save: (path: string) => void
@@ -107,7 +108,7 @@ function RuntimePathEditor({ t, id, label, saved, applied, kind, disabled, faile
   const localPaths = macApp ? (window as Window & { __DSH_HOST_PATHS__?: { pathFor(file: File): string } }).__DSH_HOST_PATHS__ : undefined
   const value = draft.trim()
   const invalid = failed && submitted && value !== saved
-  const canSave = !disabled && value !== saved
+  const canSave = !disabled && value !== saved && (kind !== 'claude' || value !== '')
   const submit = () => {
     if (!canSave) return
     setSubmitted(true)
@@ -117,7 +118,7 @@ function RuntimePathEditor({ t, id, label, saved, applied, kind, disabled, faile
     <div className={css.pathControls}>
       <input type="text" className={`${rows.plate} ${css.pathInput}`} value={draft}
         autoComplete="off" spellCheck={false} aria-label={label} aria-describedby={`${id}-hint`}
-        placeholder={t('manage.runtimePathAuto')} disabled={disabled} aria-invalid={invalid || undefined}
+        placeholder={t(kind === 'claude' ? 'manage.claudePath' : 'manage.runtimePathAuto')} disabled={disabled} aria-invalid={invalid || undefined}
         onChange={event => { setDraft(event.currentTarget.value); setSubmitted(false) }}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submit() }
@@ -166,5 +167,37 @@ export function RuntimePathEntry({ attention, ...editor }: PathEntryProps) {
       <Mark svg={GLYPH_CHEVRON} className={css.pathChevron} />{editor.t('manage.runtimePathAdvanced')}
     </button>
     {open ? <RuntimePathEditor key={editor.saved} id={panelId} {...editor} /> : null}
+  </div>
+}
+
+/** Save a custom source only when its path is submitted; choosing a preset replaces both fields. */
+export function ClaudeRuntimeControl({ t, saved, canInstall, disabled, failed, save }: {
+  readonly canInstall: boolean
+  readonly t: T
+  readonly saved: ClaudeRuntime | undefined
+  readonly disabled: boolean
+  readonly failed: boolean
+  readonly save: (selection: ClaudeRuntime) => void
+}) {
+  const id = useId()
+  const [editing, setEditing] = useState(false)
+  const source = editing ? 'custom' : saved?.source ?? 'sdk'
+  const path = saved?.source === 'custom' ? saved.path : ''
+  return <div className={css.subrow}>
+    <div className={css.subhead}>
+      <label className={css.subtitle} htmlFor={id}>{t('manage.claudeSource')}</label>
+      <select id={id} className={`${rows.plate} ${rows.select}`} value={source} disabled={disabled}
+        onChange={event => {
+          const next = event.currentTarget.value
+          setEditing(next === 'custom')
+          if (next === 'sdk' || next === 'managed' || next === 'system') save({ source: next })
+        }}>
+        {(['sdk', 'system', 'managed', 'custom'] as const).map(option =>
+          <option key={option} value={option}>{t(`manage.claudeSource.${option}`)}</option>)}
+      </select>
+    </div>
+    <p className={css.note}>{t(source === 'managed' && !canInstall ? 'manage.claudeInstallDisabled' : `manage.claudeHint.${source}`)}</p>
+    {source === 'custom' ? <RuntimePathEditor key={path} id={`${id}-editor`} label={t('manage.claudePath')} kind="claude"
+      t={t} saved={path} applied={path} failed={failed} disabled={disabled} save={value => save({ source: 'custom', path: value })} /> : null}
   </div>
 }

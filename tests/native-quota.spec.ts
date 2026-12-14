@@ -202,3 +202,28 @@ describe('persisted native quota', () => {
     await expect(store.slot('grok').load()).resolves.toEqual({ status: 'ready', observedAt: 1, windows: [] })
   }))
 })
+
+it('keeps the profile busy through native process exit and clears only that account on disk', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'quota-switch-'))
+  try {
+    const file = join(dir, 'quota.json')
+    const store = new NativeQuotaStore(file, vi.fn())
+    const cache = new NativeQuotaCache()
+    cache.persist(store.slot('codex'))
+    store.slot('claude').save({ status: 'ready', observedAt: 123, windows: [{ minutes: 300, usedPercent: 12 }] })
+    const closing = Promise.withResolvers<void>()
+    const exit = Promise.withResolvers<void>()
+    const probe = cache.collectForProbe(async () => ({ windows: [{ minutes: 300, usedPercent: 25 }] }),
+      new AbortController().signal, async () => { closing.resolve(); await exit.promise })
+    await closing.promise
+    expect(cache.probing).toBe(true)
+    exit.resolve()
+    await probe
+    expect(cache.probing).toBe(false)
+    await cache.forget()
+    expect(await cache.read()).toEqual({ status: 'not-loaded' })
+    const restored = new NativeQuotaStore(file, vi.fn())
+    expect(await restored.slot('codex').load()).toBeUndefined()
+    expect(await restored.slot('claude').load()).toMatchObject({ status: 'ready' })
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})

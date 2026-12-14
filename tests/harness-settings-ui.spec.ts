@@ -16,7 +16,7 @@ import type { HarnessModelLoader, HarnessRuntimeLoader } from '../src/client/Har
 import type { FederatedModelsResult, FederatedRuntimeStatus, ModelCatalogRefresh } from '../src/invocations.ts'
 import type { ExternalHarnessId } from '../src/contracts.ts'
 import type { DshModelCatalogLoader } from '../src/client/TeamMembersPanel.tsx'
-import { createNativeCatalogEvents } from '../src/client/model-catalog-events.ts'
+import { createNativeCatalogEvents, watchAccountChanges } from '../src/client/model-catalog-events.ts'
 import { HARNESS_SETTINGS_CHANGED } from '../src/client/settingsState.ts'
 import { EXTERNAL_HARNESS_IDS, HARNESS_IDS } from '../src/harness-ids.ts'
 import { mergeAppearance } from '../src/appearance.ts'
@@ -553,6 +553,36 @@ describe('Harness settings interactions', () => {
     expect(model.value).toBe('')
   })
 
+  it('drops old profile rows without probing on an uncertain switch and unsubscribes on disposal', async () => {
+    const events = createNativeCatalogEvents()
+    const refresh = vi.fn()
+    const dispose = watchAccountChanges(window, (harness, verified) => {
+      events.publish({ harness, result: null })
+      if (verified) refresh(harness)
+    })
+    const notify = (kind: string, detail: string) => window.dispatchEvent(new CustomEvent(`dsh:cc-switch:${kind}`, { detail }))
+    try {
+      settings.team = { allowSubagents: false, members: [{ id: 'review', name: '专家', harness: 'codex',
+        model: 'gpt-5.6-luna', description: '复杂任务', instructions: '' }] }
+      await render({ subscribeNativeCatalog: events.subscribe })
+      await tab('团队成员')
+      await openMember()
+      const model = find<HTMLSelectElement>('[id$="-team-panel"] [aria-label="模型"]')
+      expect(model.textContent).toContain('codex native model')
+      const calls = loadModels.mock.calls.length
+      await act(async () => { notify('invalidated', 'codex') })
+      expect(model.textContent).not.toContain('codex native model')
+      expect(model.value).toBe('gpt-5.6-luna')
+      expect(loadModels.mock.calls).toHaveLength(calls)
+      expect(patches).toEqual([])
+      expect(refresh).not.toHaveBeenCalled()
+      await act(async () => { notify('changed', 'claude'); notify('changed', 'dsh') })
+      expect(refresh.mock.calls).toEqual([['claude'], ['dsh']])
+    } finally { dispose() }
+    notify('changed', 'codex')
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
   it('applies native catalog updates in place and disables the missing saved model without saving', async () => {
     const events = createNativeCatalogEvents()
     settings.team = { allowSubagents: false, members: [{ id: 'review', name: '专家', harness: 'antigravity',
@@ -791,12 +821,12 @@ describe('Harness settings interactions', () => {
     } as HarnessSelectorProps
     await act(async () => { root.render(createElement(HarnessSelector, props)) })
     const trigger = find<HTMLButtonElement>(`[aria-label="${zh['trigger.aria']}"]`)
-    const callsBeforeOpen = loadModels.mock.calls.length
+    expect(loadModels.mock.calls).toEqual([['codex', false]])
     await click(trigger)
     expect(document.body.querySelector('button[data-model-id="codex-native-model"]')).not.toBeNull()
     await click(trigger)
     await click(trigger)
-    expect(loadModels.mock.calls.length - callsBeforeOpen).toBe(1)
+    expect(loadModels).toHaveBeenCalledOnce()
     const refresh = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${zh['menu.refresh']}"]`)
     expect(refresh).not.toBeNull()
     expect(refresh?.textContent).toBe('')
@@ -934,15 +964,15 @@ describe('Harness settings interactions', () => {
       expect(scoreRows.map(entry => entry.textContent)).toEqual(expect.arrayContaining([expect.stringContaining('DeepSeek V4.1 Flash')]))
       expect(scoreRows.every(entry => /DeepSeek|Qwen/u.test(entry.textContent ?? ''))).toBe(true)
       expect(ranks.at(-1)).toBeGreaterThan(scoreRows.length)
-      expect(card()?.textContent).toContain(zh['insight.noPrice'])
+      expect(card()?.textContent).toContain('DeepSeek V4.1 Flash = 1×')
       expect(button(flash).getAttribute('aria-describedby')).toBe(card()?.id)
 
       // Overall is missing, so coding leads; the chosen text leaderboard then persists.
       await enter(plus)
       expect(card()?.dataset.modelInsight).toBe(plus)
       expect(metricTab('arena-web').getAttribute('aria-selected')).toBe('true')
-      expect(card()?.querySelector('[data-measure="cost"] [data-baseline="true"][data-current="true"]')).not.toBeNull()
-      expect(card()?.textContent).toContain('Qwen3.6 Plus = 1×')
+      expect(card()?.querySelector('[data-measure="cost"] [data-current="true"]')?.textContent).toContain('Qwen3.6 Plus')
+      expect(card()?.textContent).toContain('DeepSeek V4.1 Flash = 1×')
       await act(async () => { Simulate.pointerLeave(row(plus)) })
       await tick(150)
       await act(async () => { Simulate.pointerEnter(card()!) })
@@ -1197,7 +1227,8 @@ describe('Harness settings interactions', () => {
     await act(async () => quota.focus())
     const details = document.querySelector('[data-together-quota-details]')!
     expect(details.textContent).toContain('Claude 7d18%')
-    expect(details.textContent).not.toMatch(/剩余|查询于|重置|Claude and GPT/u)
+    expect(details.textContent).toContain(`Gemini 5h0% · ${zh['quota.resetDone']}`)
+    expect(details.textContent).not.toMatch(/剩余|查询于|Claude and GPT/u)
     expect(details.querySelectorAll('[data-quota-graphic="bar"]')).toHaveLength(5)
     await act(async () => details.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })))
     expect(document.body.querySelector('[role=dialog]')).not.toBeNull()
@@ -1218,7 +1249,7 @@ describe('Harness settings interactions', () => {
     expect(loadQuota).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('marks the refresh button busy only while the foreground request is pending (success: %s)', async success => {
+  it.each([true, false])('holds the refresh spinner for 800 ms after a fast request (success: %s)', async success => {
     const modelState = { groups: [], status: 'ready', failures: [] }
     let finish!: (value: FederatedModelsResult) => void
     const waiting = new Promise<FederatedModelsResult>(resolve => { finish = resolve })
@@ -1238,12 +1269,18 @@ describe('Harness settings interactions', () => {
     await click(find<HTMLButtonElement>(`[aria-label="${zh['trigger.aria']}"]`))
     const button = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${zh['menu.refresh']}"]`)!
     expect(button.getAttribute('aria-busy')).toBe('false')
-    await click(button)
-    expect(button.disabled).toBe(true)
-    expect(button.getAttribute('aria-busy')).toBe('true')
-    await click(button)
-    expect(loader.mock.calls).toEqual([['codex', false], ['codex', true]])
-    await act(async () => finish(success ? ready : { ok: false, error: 'refresh failed' }))
+    vi.useFakeTimers()
+    try {
+      await click(button)
+      expect(button.disabled).toBe(true)
+      expect(button.getAttribute('aria-busy')).toBe('true')
+      await click(button)
+      expect(loader.mock.calls).toEqual([['codex', false], ['codex', true]])
+      await act(async () => finish(success ? ready : { ok: false, error: 'refresh failed' }))
+      await act(async () => { vi.advanceTimersByTime(799) })
+      expect(button.getAttribute('aria-busy')).toBe('true')
+      await act(async () => { vi.advanceTimersByTime(1) })
+    } finally { vi.useRealTimers() }
     expect(button.getAttribute('aria-busy')).toBe('false')
     expect(button.disabled).toBe(false)
     expect(document.body.textContent?.includes('refresh failed')).toBe(!success)
@@ -1308,6 +1345,35 @@ describe('Harness settings interactions', () => {
     expect(model).not.toBeNull()
     await click(model!)
     expect(props.command).toHaveBeenCalledWith('/harness antigravity fixture-a low')
+  })
+
+  it('separates SDK and CLI versions and saves the four Claude sources', async () => {
+    policyOverrides.claude = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true,
+      transport: 'managed-sdk', runtime: { status: 'resolved', source: 'sdk', sdkVersion: '0.3.346', version: '2.1.346' } }
+    await render()
+    await openHarness(zh['harness.claude'])
+    const menu = () => find<HTMLSelectElement>(`select[id="${[...container.querySelectorAll('label')].find(label => label.textContent === zh['manage.claudeSource'])!.htmlFor}"]`)
+    const choose = async (value: string) => {
+      const select = menu()
+      await act(async () => { select.value = value; Simulate.change(select) })
+    }
+    expect(menu().value).toBe('sdk')
+    expect(container.textContent).toContain('0.3.346')
+    expect(container.textContent).toContain('2.1.346')
+    expect(container.textContent).not.toContain(zh['manage.cliCheck'])
+    await choose('system')
+    expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'system' } })
+    await choose('managed')
+    expect(container.textContent).toContain(zh['manage.cliCheck'])
+    await choose('custom')
+    expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'managed' } })
+    const path = '/local/My Tools/claude'
+    await fill(find<HTMLInputElement>(`input[aria-label="${zh['manage.claudePath']}"]`), path)
+    await click([...container.querySelectorAll('button')].find(button => button.textContent === zh['manage.runtimePathSave'])!)
+    expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'custom', path } })
+    await choose('sdk')
+    expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'sdk' } })
+    expect(container.textContent).not.toContain(zh['manage.runtimePathRestart'])
   })
 
   it('offers the exact CLI build for confirmation before installing and rechecking models', async () => {

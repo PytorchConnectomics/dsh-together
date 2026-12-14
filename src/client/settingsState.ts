@@ -95,7 +95,7 @@ async function writeSettings(patch: SettingsPatch, signal: AbortSignal, expected
   const response = await fetch(BRIDGE_SETTINGS_ROUTE, {
     method: 'POST',
     headers: { 'content-type': 'application/json',
-      ...(patch.runtimePaths !== undefined && isDesktopRuntimeEditor(window.location) ? { [DESKTOP_RUNTIME_PATH_HEADER]: '1' } : {}),
+      ...((patch.runtimePaths !== undefined || patch.claudeRuntime !== undefined) && isDesktopRuntimeEditor(window.location) ? { [DESKTOP_RUNTIME_PATH_HEADER]: '1' } : {}),
     },
     body: JSON.stringify(patch.team === undefined ? patch : { ...patch, expectedTeamRevision }),
     signal,

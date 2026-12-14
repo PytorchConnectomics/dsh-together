@@ -44,6 +44,7 @@ import type {
   NewConversationDefaults,
 } from './contracts.ts'
 import type { HarnessCatalog } from './catalog.ts'
+import { AccountGate } from './account-gate.ts'
 import {
   createHandoffEnvelope, DEFAULT_HANDOFF_LIMITS, ENVELOPE_FILE, handoffV2ContextPrompt, handoffV2Prompt,
   ATTACHMENTS_DIR, MAX_EXPORTED_ATTACHMENTS, mediaExtension, NOTES_FILE, readNotes, readProjectNotes,
@@ -454,6 +455,42 @@ function describeFailure(error: unknown): string {
 }
 
 export class FederatedHarnessRuntime extends Service {
+  private readonly accounts = { codex: new AccountGate(), claude: new AccountGate() }
+
+  private async forgetAccount(id: 'codex' | 'claude') {
+    await this.providers.get(id)?.prepareAccountSwitch?.()
+    await this.catalog?.forget(id)
+  }
+
+  /**
+   * @param id - Native engine whose shared profile can change externally.
+   * @param read - Opaque active profile fingerprint, absent for unmanaged configurations.
+   * @returns A disposer for the optional account source.
+   */
+  watchAccount(id: 'codex' | 'claude', read: () => Promise<string | undefined>): () => void {
+    return this.accounts[id].watch(read, async () => {
+      try { await this.forgetAccount(id) } catch (error) {
+        if (!(error instanceof Error && error.message === 'HARNESS_CUSTOM_HOME')) throw error
+      }
+    })
+  }
+
+  /** Coordinate host profile changes without rewriting a conversation's native binding. */
+  async withAccountSwitch<T>(id: 'codex' | 'claude', work: () => Promise<T>): Promise<T> {
+    return this.accounts[id].change(async () => {
+      await this.forgetAccount(id)
+      return work()
+    })
+  }
+
+  /** Hold the profile until the model probe and its disk cache write have finished. */
+  withAccount<T>(id: ExternalHarnessId, work: () => Promise<T>): Promise<T> {
+    return id === 'codex' || id === 'claude' ? this.accounts[id].use(work) : work()
+  }
+
+  private runProfileTurn(provider: HarnessProvider, request: Parameters<HarnessProvider['runTurn']>[0]) {
+    return this.withAccount(provider.info.id, () => provider.runTurn(request))
+  }
   private readonly providers = new Map<ExternalHarnessId, HarnessProvider>()
 
   /**
@@ -1573,7 +1610,7 @@ export class FederatedHarnessRuntime extends Service {
           }],
         }
         : undefined
-      const result = await provider.runTurn({
+      const result = await this.runProfileTurn(provider, {
         agent: payload.agent,
         ...this.outgoingTrace(payload.agent, payload.turn, harness, turnSettings.debugOutgoingInstructions),
         ...(promptInstructions.length === 0 ? {} : { promptInstructions }),
@@ -1888,7 +1925,7 @@ export class FederatedHarnessRuntime extends Service {
       const sharedEvents = new SharedToolEventMapper(harness,
         sharedDisplayToolNames(settings, turn.lease.publishedTools),
         new SharedToolReceipts(directory, String(agent.id), position?.turn ?? 0), String(agent.id))
-      const result = await provider.runTurn({
+      const result = await this.runProfileTurn(provider, {
         ...(memberTurn === undefined ? {} : this.outgoingTrace(agent, memberTurn, harness, true)),
         agent, dshSessionId: agent.id, cwd, mode: 'default',
         permission, ...nativeSelection,
@@ -2603,7 +2640,7 @@ export class FederatedHarnessRuntime extends Service {
     )
     timer.unref?.()
     try {
-      const result = await input.source.provider.runTurn({
+      const result = await this.runProfileTurn(input.source.provider, {
         agent: input.agent,
         dshSessionId: input.agent.session.id,
         cwd: input.agent.session.header.cwd ?? input.directory,

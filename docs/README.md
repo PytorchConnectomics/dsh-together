@@ -71,7 +71,7 @@ Loading the plugin does not pre-spawn external agent processes in the background
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **DeepSeek Harness** | `dsh` | Host built-in loop | Nothing extra | Built into DSH Host | DSH model providers & Profile settings |
 | **Codex** | `codex` | App Server (`stdio` / IPC) | Official `codex` CLI (or `bundled` mode) | `codex app-server` | `~/.codex` login, MCP & config |
-| **Claude Code** | `claude` | Official Agent SDK (bundled) | Claude Code login or gateway settings | Bundled `@anthropic-ai/claude-agent-sdk` | `~/.claude` auth, Hooks, Skills & MCP |
+| **Claude Code** | `claude` | Official Agent SDK (bundled) | Claude Code login or gateway settings | SDK bundle, system CLI, managed CLI or custom path | `~/.claude` auth, Hooks, Skills & MCP |
 | **ZCode** | `zcode` | Desktop App Server (`stdio`) | **ZCode Desktop App** (no standalone CLI) | Auto-discovers bundled `zcode.cjs` | `~/.zcode` login, personal providers & plans |
 | **GitHub Copilot** | `copilot` | ACP (`stdio`) | GitHub Copilot official CLI | `copilot --acp --stdio` | Copilot CLI sign-in & config |
 | **OpenCode** | `opencode` | ACP (`stdio`) | OpenCode official CLI | `opencode acp` | OpenCode CLI providers & credentials |
@@ -99,6 +99,9 @@ The managed installer supports published x64 and ARM64 builds on macOS, Linux, a
 
 #### Claude Code (`claude`)
 - `@anthropic-ai/claude-agent-sdk` is bundled out of the box — no external ACP flag is needed. Sign in with Claude Code or configure `~/.claude/settings.json` and it works immediately.
+- **Select a CLI** in local **Settings → Agent Engine → General → Claude Code → Runtime component**. Existing settings default to **Bundled with SDK**. **System CLI** looks up `claude` only on the Host `PATH`. **Custom path** requires an absolute executable path (`.exe` on Windows). Choose **Detect and refresh** to check the external CLI version and model list. The panel reports SDK and CLI versions separately.
+- **Install or update independently**: select **Managed by Together**, choose **Check official release**, and confirm. Together downloads a separate copy from the official npm registry and checks its SHA-512, version and SDK initialization handshake before activation. A failed check preserves the previous managed copy. This mode requires a successful first install. With `cliInstallTimeoutMs: false`, only an existing copy can be used.
+- **When changes apply**: new connections use the selected CLI without restarting DSH. Active turns and pending background continuations retain their original connection. Missing files do not trigger a fallback. If an external version is incompatible, select the SDK bundle again. Switching executables does not switch accounts.
 - Maintains a persistent per-session SDK connection (`persistSession: true`), supporting native `AskUserQuestion` prompts, subagents, and background monitor tasks.
 - **Strict-role gateway compatibility**: For third-party Anthropic-compatible gateways that accept only strict `user` / `assistant` message roles (and reject newer Opus 4.7+ control frames), map capability profiles to concrete gateway model IDs via `claude.modelOverrides`.
 

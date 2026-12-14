@@ -2,7 +2,7 @@ import { NativeQuotaCache, codexQuota, type NativeQuotaSlot } from '../native-qu
 import { nativeHarnessError } from '../harness-errors.ts'
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessHandle, SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
@@ -394,6 +394,13 @@ export class CodexManagedProvider implements HarnessProvider {
 
   private readonly quota = new NativeQuotaCache()
 
+  async prepareAccountSwitch(): Promise<void> {
+    if (resolve(resolveCodexHome(this.config)) !== join(homedir(), '.codex')
+      || (this.config.env.HOME && resolve(this.config.env.HOME) !== homedir())) throw new Error('HARNESS_CUSTOM_HOME')
+    if (this.live.size || this.quota.probing) throw new Error('HARNESS_BUSY')
+    await this.quota.forget()
+  }
+
   /** @returns Limits collected by the latest model probe, without another native request. */
   readQuota() { return this.quota.read() }
 
@@ -453,8 +460,8 @@ export class CodexManagedProvider implements HarnessProvider {
       transport.notify('initialized')
       await transport.flush()
       const models = codexModelsFromList(await transport.request('model/list', {}))
-      void this.quota.collect(async () => codexQuota(await transport.request('account/rateLimits/read', {}, timeout)), timeout)
-        .then(close).catch(error => this.ctx.logger.debug('Codex model probe cleanup failed: %s', error))
+      void this.quota.collectForProbe(async () => codexQuota(await transport.request('account/rateLimits/read', {}, timeout)), timeout, close)
+        .catch(error => this.ctx.logger.debug('Codex model probe cleanup failed: %s', error))
       return models
     } catch (error) {
       facts.timedOut = timeout.aborted

@@ -1,3 +1,4 @@
+import type { ClaudeRuntime } from '../src/runtime-paths.ts'
 import { JobId, type JobOutcome, type JobSpec } from '@deepseek-ai/dsh-jobs'
 import { Context } from '@deepseek-ai/cordis'
 import type { Options, SDKMessage, SDKUserMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -53,7 +54,7 @@ afterEach(async () => {
   await Promise.all(providers.splice(0).map(provider => provider.dispose()))
 })
 
-function fixture(modelOverrides?: Record<string, string>) {
+function fixture(modelOverrides?: Record<string, string>, selection?: () => ClaudeRuntime) {
   const ctx = new Context()
   const session = testSession('/tmp', 'claude-lifecycle')
   const followups = new Pipe<Parameters<HarnessTurnRequest['agent']['followup']>[0]>()
@@ -105,7 +106,7 @@ function fixture(modelOverrides?: Record<string, string>) {
   const provider = new ClaudeManagedProvider(ctx, {
     models: [], env: {}, disposeGraceMs: 1_000,
     ...(modelOverrides === undefined ? {} : { modelOverrides }),
-  })
+  }, selection)
   providers.push(provider)
   const turn = (overrides: Partial<HarnessTurnRequest> = {}): HarnessTurnRequest => ({
     agent, dshSessionId: session.id, cwd: '/tmp', prompt: 'first', images: [], currentMessages: [],
@@ -512,6 +513,8 @@ describe('Claude native session lifecycle', () => {
       toolUseID: 'later-write', signal: new AbortController().signal,
     })
     const wake = await value(f.followups)
+    await expect(f.provider.prepareAccountSwitch()).rejects.toThrow('HARNESS_BUSY')
+    expect(q.close).not.toHaveBeenCalled()
     expect(wake.source.kind).toBe('federated-background')
     if (wake.source.kind !== 'federated-background') throw new Error('wrong wake')
     const events: HarnessEvent[] = []
@@ -604,6 +607,31 @@ describe('Claude native session lifecycle', () => {
     expect(f.queryCount()).toBe(1)
   })
 
+  it('protects detached SDK tasks and replaces only an idle connection on account switch', async () => {
+    const f = fixture()
+    const first = f.provider.runTurn(f.turn())
+    const q = await value(f.calls)
+    await value(q.prompts)
+    const frame = { type: 'system', subtype: 'background_tasks_changed', session_id: 'native-session' } as const
+    q.output.push({ ...frame, uuid: 'live', tasks: [{ task_id: 'bg', task_type: 'shell', description: 'build' }] })
+    q.output.push(result())
+    await first
+    await expect(f.provider.prepareAccountSwitch()).rejects.toThrow('HARNESS_BUSY')
+    expect(q.close).not.toHaveBeenCalled()
+    const reads = q.output.reads
+    q.output.push({ ...frame, uuid: 'empty', tasks: [] })
+    await vi.waitFor(() => expect(q.output.reads).toBe(reads + 1))
+    await f.provider.prepareAccountSwitch()
+    await q.done
+    expect(q.close).toHaveBeenCalledOnce()
+    const second = f.provider.runTurn(f.turn())
+    const next = await value(f.calls)
+    await value(next.prompts)
+    next.output.push(result('new account'))
+    await second
+    expect(f.queryCount()).toBe(2)
+  })
+
   it('updates and ends a DSH job from idle task telemetry without opening a turn', async () => {
     const f = fixture()
     const events: HarnessEvent[] = []
@@ -618,6 +646,8 @@ describe('Claude native session lifecycle', () => {
     q.output.push({ ...base, subtype: 'task_progress', description: 'Training', summary: 'epoch 12',
       usage: { total_tokens: 10, tool_uses: 1, duration_ms: 500 }, uuid: 'task-progress' })
     await expect(value(f.progress)).resolves.toBe('epoch 12')
+    await expect(f.provider.prepareAccountSwitch()).rejects.toThrow('HARNESS_BUSY')
+    expect(q.close).not.toHaveBeenCalled()
     q.output.push({ ...base, subtype: 'task_updated', patch: { status: 'killed' }, uuid: 'task-patch' })
     q.output.push({ ...base, subtype: 'task_notification', status: 'stopped',
       summary: 'Monitor stopped', output_file: '', uuid: 'task-stopped' })
@@ -720,6 +750,26 @@ describe('Claude native session lifecycle', () => {
     expect(outcome).toMatchObject({ message: 'federated-harness: Claude Code ended without a terminal result' })
     expect(f.queryCount()).toBe(1)
     expect(q.close).toHaveBeenCalledOnce()
+  })
+
+  it('resumes an idle native session on the newly selected executable without interrupting the current turn', async () => {
+    let runtime: ClaudeRuntime = { source: 'sdk' }
+    const f = fixture(undefined, () => runtime)
+    const first = f.provider.runTurn(f.turn())
+    const q1 = await value(f.calls)
+    await value(q1.prompts)
+    expect(q1.request.options.pathToClaudeCodeExecutable).toBeUndefined()
+    runtime = { source: 'custom', path: process.execPath }
+    expect(q1.close).not.toHaveBeenCalled()
+    q1.output.push(result())
+    const answer = await first
+    const second = f.provider.runTurn(f.turn({ binding: answer.binding }))
+    const q2 = await value(f.calls)
+    expect(q1.close).toHaveBeenCalledOnce()
+    expect(q2.request.options).toMatchObject({ pathToClaudeCodeExecutable: process.execPath, resume: 'native-session' })
+    await value(q2.prompts)
+    q2.output.push(result())
+    await second
   })
 
   it('recycles an idle Claude session when the published shared tools change, and reuses it when unchanged', async () => {

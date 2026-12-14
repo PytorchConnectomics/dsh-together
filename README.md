@@ -176,9 +176,11 @@ dsh plugin --profile web add dsh-harness-together
 ### 第二步：准备你想用的引擎（二选一）
 
 - **✅ 如果你已经在用 Codex、Claude Code、Cursor、OpenCode、Copilot、Antigravity、Grok 或 ZCode：**
-  只需要确保安装并登录对应的 **CLI** 即可（即使平时只用 Cursor、Antigravity 等 IDE，也需安装对应的官方 CLI；仅 ZCode 直接复用桌面应用）。DSH Together 会自动发现并直接沿用你现有的登录与配置。
+  Claude Code 默认使用插件内置 Agent SDK 的配套核心，沿用本机登录或网关配置，无需另装 CLI。要独立升级核心，在 **设置 → 智能体引擎 → 常规 → Claude Code → 运行组件** 选择系统 CLI、Together 托管版或手动指定路径。ZCode 直接使用桌面应用；其他引擎请安装并登录对应的官方 CLI。
 - **🚀 如果你还没有配置过第三方 Harness：**
   可以参考各引擎的官方文档完成安装登录，或者直接使用高星开源工具 **[CC-Switch](https://github.com/farion1231/cc-switch)**（[ccswitch.io](https://ccswitch.io)）——一键切换 API 供应商，统一管理 Claude Code、Codex、OpenCode、DeepSeek Harness 等工具的 MCP、Skills 与提示词，不用手改 JSON / TOML / YAML 配置文件。
+
+可选的独立插件 `dsh-cc-switch` 在 **设置 → CC Switch** 中切换宿主机的 Codex 或 Claude Code 直连配置，影响所有共用该配置的对话。Together 不依赖它。切换时若对应引擎有任务、待续接输出或探测，Together 会拒绝切换；空闲时会释放旧连接并清除该引擎的模型和额度缓存。在 CC Switch 中直接切换不会中断旧任务；插件联动时，Together 在下一次原生任务或模型查询前核对当前配置，变化后先释放旧连接。其他宿主进程和外部终端需要单独检查。
 
 ### 第三步：在对话中随时切换
 像平时一样发起对话，想换引擎时点开右下角模型选择器（或输入 `/harness`），选好目标引擎与模型，在**同一条对话**里发送下一条消息即可接力。

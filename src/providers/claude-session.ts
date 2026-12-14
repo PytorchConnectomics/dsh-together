@@ -85,6 +85,8 @@ export class ClaudeQuerySession {
   /** Native idle may arrive before the run's terminal result. */
   private awaitingResult = false
   private stateKnown = false
+  private backgroundActive: boolean | undefined
+  private readonly legacyTasks = new Set<string>()
   private wakeEpoch = 0
   private wakePending = false
   private wakeId: MessageId | undefined
@@ -112,6 +114,13 @@ export class ClaudeQuerySession {
   get reusable(): boolean { return !this.stopped && !this.ended }
   /** A second caller must not cancel or replace the turn already attached. */
   get busy(): boolean { return this.active !== undefined }
+
+  /** A detached run or unclaimed output must survive a host account switch attempt. */
+  get blocksAccountSwitch(): boolean {
+    return this.busy || this.hasPending || this.waiters.size > 0 || (this.reusable && (
+      this.running || this.awaitingResult || (this.backgroundActive ?? this.legacyTasks.size > 0)
+    ))
+  }
 
   /**
    * Ask the CLI to stop one of its own background tasks.
@@ -239,7 +248,19 @@ export class ClaudeQuerySession {
           this.lastBinding = this.binding()
           this.active?.request.onBinding?.(this.lastBinding)
         }
-        if (isClaudeTaskFrame(message)) this.hooks.taskFrame?.(message)
+        if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
+          // SDK snapshots replace membership; task edges may arrive out of order relative to them.
+          this.backgroundActive = message.tasks.length > 0
+          this.legacyTasks.clear()
+        } else if (isClaudeTaskFrame(message)) {
+          if (this.backgroundActive === undefined) {
+            const key = JSON.stringify([message.task_id, message.run_id ?? null])
+            if (message.subtype === 'task_started') this.legacyTasks.add(key)
+            if (message.subtype === 'task_notification' || (message.subtype === 'task_updated'
+              && ['completed', 'failed', 'killed'].includes(message.patch.status ?? ''))) this.legacyTasks.delete(key)
+          }
+          this.hooks.taskFrame?.(message)
+        }
         for (const event of events) {
           this.hooks.observeEvent?.(event, this.nativeSessionId)
           if (event.type !== 'sidechain' || this.hooks.observeEvent === undefined) this.pending.push({ kind: 'event', event })

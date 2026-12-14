@@ -22,6 +22,7 @@ export class NativeQuotaStore {
   slot(harness: string): NativeQuotaSlot {
     return {
       load: async () => (await this.read().catch(() => undefined))?.get(harness),
+      clear: () => this.update(entries => entries.delete(harness)),
       save: quota => {
         const keep = quota.status === 'ready'
         if (!keep && !(quota.status === 'unavailable' && quota.reason !== undefined)) return
@@ -65,14 +66,16 @@ export class NativeQuotaStore {
   }
 
   private update(change: (entries: Map<string, NativeQuota>) => unknown): Promise<void> {
-    this.writing = this.writing.then(async () => {
+    const updated = this.writing.then(async () => {
       const entries = await this.read()
       change(entries)
       await mkdir(dirname(this.file), { recursive: true })
       const temp = `${this.file}.${randomUUID()}.tmp`
       await writeFile(temp, `${JSON.stringify({ version: 1, quotas: Object.fromEntries(entries) })}\n`, { mode: 0o600 })
       await rename(temp, this.file)
-    }).catch(this.onError)
-    return this.writing
+    })
+    // A failed save must not poison the queue. A switch must still see a failed clear.
+    this.writing = updated.catch(this.onError)
+    return updated
   }
 }

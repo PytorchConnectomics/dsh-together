@@ -176,9 +176,11 @@ In **DeepSeek Harness Desktop**, open **Plugins → Add plugin**, enter `dsh-har
 ### 2. Connect Your Agents (Pick One Path)
 
 - **✅ Already using Codex, Claude Code, Cursor, OpenCode, Copilot, Antigravity, Grok, or ZCode?**
-  Just make sure the corresponding **CLI** is installed and signed in (even if you normally use an IDE like Cursor or Antigravity, install its official CLI; only ZCode uses its desktop app directly). DSH Together automatically discovers it and reuses your existing login and settings.
+  Claude Code defaults to the CLI bundled with the Agent SDK and uses your existing login or gateway settings. No separate CLI is required. To update the CLI independently, open **Settings → Agent Engine → General → Claude Code → Runtime component** and choose the system CLI, a Together-managed copy, or a custom path. ZCode uses its desktop app. For other engines, install and sign in to the official CLI.
 - **🚀 Haven't set up third-party harnesses yet?**
   Follow each agent's official quickstart, or use **[CC-Switch](https://github.com/farion1231/cc-switch)** ([ccswitch.io](https://ccswitch.io)) — the open-source desktop configurator for Claude Code, Codex, OpenCode, DeepSeek Harness, and more — to configure API providers, MCP, Skills, and Prompts in one click without hand-editing config files.
+
+The optional `dsh-cc-switch` plugin switches host-wide Codex or Claude Code direct profiles under **Settings → CC Switch** for every conversation sharing that configuration. Together works without it. Active tasks, unclaimed output or probes on the affected engine block switching. When idle, Together releases old connections and clears that engine’s model and quota caches. Switching in CC Switch does not interrupt running tasks. With the plugin connected, Together checks the profile before the next native turn or model lookup and releases stale connections first. Check other host processes and external terminals separately.
 
 ### 3. Switch Mid-Conversation
 Start any conversation as usual. Whenever you want another engine, open the model picker (or type `/harness`), pick your target agent & model, and send your next message in the **same thread**.

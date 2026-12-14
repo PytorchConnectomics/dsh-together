@@ -175,6 +175,11 @@ async function withoutElectron(body: () => Promise<void>): Promise<void> {
 }
 
 describe('Codex model probe', () => {
+  it('rejects a host profile switch when the app server uses a separate home', async () => {
+    const provider = new CodexManagedProvider(host([], []), config({ home: '/isolated/codex' }))
+    await expect(provider.prepareAccountSwitch()).rejects.toThrow('HARNESS_CUSTOM_HOME')
+  })
+
   it('reads the catalog from the app-server shim', async () => {
     await withoutElectron(async () => {
       const specs: SubprocessSpawnSpec[] = []

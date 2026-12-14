@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SubprocessHandle, SubprocessTerminalSpawnSpec } from '@deepseek-ai/dsh-subprocess'
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import { HarnessCatalog } from '../src/catalog.ts'
 import type { HarnessEvent, HarnessSteerSink, HarnessTurnRequest } from '../src/contracts.ts'
 import { AcpManagedProvider, ANTIGRAVITY_ACP, COPILOT_ACP, CURSOR_ACP, GROK_ACP, OPENCODE_ACP } from '../src/providers/acp.ts'
@@ -1063,5 +1064,208 @@ describe('managed ACP provider', () => {
       binding: { nativeSessionId: 'native-1', cursor: 4, updatedAt: '2026-11-26T00:00:00Z' },
     })).rejects.toThrow('existing thread was not replaced')
     expect(f.sent.map(item => item.method)).toEqual(['initialize'])
+  })
+
+  it('flushes streamed reasoning and final text when a hung prompt is aborted', async () => {
+    const abort = new AbortController()
+    let seenDeltas = 0
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_thought_chunk', { content: { type: 'text', text: 'Checking final state.' } })
+        update(send, 'agent_message_chunk', { content: { type: 'text', text: 'All done: ' } })
+        update(send, 'agent_message_chunk', { content: { type: 'text', text: 'plugin installed.' } })
+        // Simulate an upstream ACP server that streamed the full reply but never settles session/prompt.
+      }
+    }, ANTIGRAVITY_ACP)
+    await expect(f.provider.runTurn({
+      ...f.request,
+      signal: abort.signal,
+      emit: event => {
+        f.events.push(event)
+        if (event.type === 'assistant-delta' && ++seenDeltas === 3) {
+          abort.abort(new Error('user stopped stuck turn'))
+        }
+      },
+    })).rejects.toThrow('user stopped stuck turn')
+    expect(f.events).toContainEqual({
+      type: 'assistant',
+      id: 'acp:1:0',
+      phase: 'final',
+      content: [
+        { type: 'reasoning', text: 'Checking final state.' },
+        { type: 'text', text: 'All done: plugin installed.' },
+      ],
+    })
+  })
+
+  it('flushes streamed text when the ACP child closes stdout unexpectedly mid-turn', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_message_chunk', { content: { type: 'text', text: 'Partial answer before crash' } })
+        queueMicrotask(() => { f.child.stdout?.end() })
+      }
+    }, ANTIGRAVITY_ACP)
+    await expect(f.provider.runTurn(f.request)).rejects.toThrow('ACP process closed stdout')
+    expect(f.events).toContainEqual({
+      type: 'assistant',
+      id: 'acp:1:0',
+      phase: 'final',
+      content: [{ type: 'text', text: 'Partial answer before crash' }],
+    })
+  })
+
+  it('converts Antigravity terminal rate-limit error banners into LlmError instead of plain text', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-1965',
+          content: { type: 'text', text: '\n⚠ 当前请求过于频繁或上游限流，请稍后重试。\n' },
+        })
+        send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+      }
+    }, ANTIGRAVITY_ACP)
+    let caught: unknown
+    try { await f.provider.runTurn(f.request) } catch (error) { caught = error }
+    expect(caught).toBeInstanceOf(LlmError)
+    expect((caught as LlmError).code).toBe('FEDERATED_HARNESS_RATE_LIMIT')
+    expect((caught as LlmError).message).toBe('当前请求过于频繁或上游限流，请稍后重试。')
+    expect(f.events.filter(event => event.type === 'assistant-delta' || event.type === 'assistant')).toEqual([])
+  })
+
+  it('classifies Antigravity quota error banners as FEDERATED_HARNESS_QUOTA', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-4',
+          content: { type: 'text', text: '\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 28h25m36s.\n' },
+        })
+        send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+      }
+    }, ANTIGRAVITY_ACP)
+    await expect(f.provider.runTurn(f.request)).rejects.toMatchObject({
+      code: 'FEDERATED_HARNESS_QUOTA',
+      message: 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 28h25m36s.',
+    })
+    expect(f.events.filter(event => event.type === 'assistant')).toEqual([])
+  })
+
+  it('preserves earlier Antigravity output while converting a trailing error banner into LlmError', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_thought_chunk', {
+          messageId: 'step-10',
+          content: { type: 'text', text: 'Inspecting logs.' },
+        })
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-11',
+          content: { type: 'text', text: 'Working on step 1.' },
+        })
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-12',
+          content: { type: 'text', text: '\n⚠ Agent execution terminated due to error.\n' },
+        })
+        send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+      }
+    }, ANTIGRAVITY_ACP)
+    await expect(f.provider.runTurn(f.request)).rejects.toMatchObject({
+      code: 'FEDERATED_HARNESS_FAILED',
+      message: 'Agent execution terminated due to error.',
+    })
+    expect(f.events.filter(event => event.type === 'assistant')).toEqual([{
+      type: 'assistant',
+      id: 'acp:1:0',
+      phase: 'final',
+      content: [
+        { type: 'reasoning', text: 'Inspecting logs.' },
+        { type: 'text', text: 'Working on step 1.' },
+      ],
+    }])
+  })
+
+  it('does not misclassify normal Antigravity replies containing ⚠ lines as errors', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        // Starts with the exact banner shape, but continues on the same messageId.
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-8',
+          content: { type: 'text', text: '\n⚠ 注意事项：\n' },
+        })
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-8',
+          content: { type: 'text', text: '1. 请先备份配置。' },
+        })
+        // Mid-stream chunk on the same messageId also matching the banner shape.
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-8',
+          content: { type: 'text', text: '\n⚠ 请检查权限\n' },
+        })
+        send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+      }
+    }, ANTIGRAVITY_ACP)
+    await expect(f.provider.runTurn(f.request)).resolves.toMatchObject({ status: 'completed' })
+    expect(f.events.filter(event => event.type === 'assistant')).toEqual([{
+      type: 'assistant',
+      id: 'acp:1:0',
+      phase: 'final',
+      content: [{ type: 'text', text: '\n⚠ 注意事项：\n1. 请先备份配置。\n⚠ 请检查权限\n' }],
+    }])
+  })
+
+  it('releases a held Antigravity warning chunk as commentary if a tool call follows', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-5',
+          content: { type: 'text', text: '\n⚠ Retrying with fallback tool\n' },
+        })
+        update(send, 'tool_call', { toolCallId: 'call-1', title: 'Read file', rawInput: { path: 'a.txt' }, status: 'in_progress' })
+        update(send, 'tool_call_update', { toolCallId: 'call-1', status: 'completed', rawOutput: 'ok' })
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-7',
+          content: { type: 'text', text: 'Recovered.' },
+        })
+        send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+      }
+    }, ANTIGRAVITY_ACP)
+    await expect(f.provider.runTurn(f.request)).resolves.toMatchObject({ status: 'completed' })
+    expect(f.events.filter(event => event.type === 'assistant')).toEqual([
+      { type: 'assistant', id: 'acp:1:0', phase: 'commentary', content: [{ type: 'text', text: '\n⚠ Retrying with fallback tool\n' }] },
+      { type: 'assistant', id: 'acp:1:1', phase: 'final', content: [{ type: 'text', text: 'Recovered.' }] },
+    ])
+  })
+
+  it('does not apply Antigravity error-banner interception to other ACP products', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/prompt') {
+        update(send, 'agent_message_chunk', {
+          messageId: 'step-1',
+          content: { type: 'text', text: '\n⚠ 普通警告输出\n' },
+        })
+        send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+      }
+    }, COPILOT_ACP)
+    await expect(f.provider.runTurn(f.request)).resolves.toMatchObject({ status: 'completed' })
+    expect(f.events.filter(event => event.type === 'assistant')).toEqual([{
+      type: 'assistant',
+      id: 'acp:1:0',
+      phase: 'final',
+      content: [{ type: 'text', text: '\n⚠ 普通警告输出\n' }],
+    }])
   })
 })

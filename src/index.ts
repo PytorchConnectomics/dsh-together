@@ -44,7 +44,7 @@ import { federatedRoot } from './notes-paths.ts'
 import { installFederatedHarnessProjection } from './projection.ts'
 import { discoverLocalHarnesses } from './local-harnesses.ts'
 import { runtimePathExists } from './runtime-paths.ts'
-import { readRemoteBridgeSettings, readSavedRuntimePaths, seedSelectionFrom } from './remote-bridge.ts'
+import { readRemoteBridgeSettings, readSavedClaudeRuntime, readSavedRuntimePaths, seedSelectionFrom } from './remote-bridge.ts'
 import { TOGETHER_USER_SECTION_NAME, systemPromptFor } from './system-prompts.ts'
 import { createDshPromptSectionController } from './dsh-prompt-sections.ts'
 import { FederatedHarnessCatalogService, TYPERT_MANIFEST, type LoadedHarnessPolicy } from './remote.ts'
@@ -643,24 +643,39 @@ export function apply(ctx: Context, config: Config = {}): void {
     await localDiscovery
     return detectedHarnesses ?? []
   }
+  const recordDiscovery = async (id: ExternalHarnessId, available: boolean) => {
+    await localDiscovery
+    const detected = new Set(detectedHarnesses)
+    if (available) detected.add(id)
+    else detected.delete(id)
+    detectedHarnesses = [...detected]
+  }
+  let claudeInspection = 0
+  const refreshClaudeDiscovery = async () => {
+    const inspection = ++claudeInspection
+    const provider = runtime.provider('claude')
+    const found = await discoverLocalHarnesses(provider ? [provider] : [])
+    if (inspection === claudeInspection) await recordDiscovery('claude', found.includes('claude'))
+  }
   let retryZcodeRegistration: (() => void) | undefined
   const probeConfig = (id: CliHarnessId) => id === 'codex'
     ? { kind: 'codex' as const, config: resolved.codex.provider }
-    : { kind: 'acp' as const, config: resolved.acp[id].provider, product: ACP_BY_ID[id] }
+    : id === 'claude' ? { kind: 'claude' as const, config: resolved.claude.provider }
+      : { kind: 'acp' as const, config: resolved.acp[id].provider, product: ACP_BY_ID[id] }
   let probeContext: Context | undefined
   const cliInstaller = new CliInstaller({
     root: resolve(federatedRoot(), 'managed-cli'),
     timeoutMs: resolved.cliInstallTimeoutMs,
-    allowed: id => resolved.cliInstallTimeoutMs !== false && probeContext !== undefined && canSetRuntimePath(id) && savedPaths[id] === undefined
-      && readSavedRuntimePaths()[id] === undefined,
+    allowed: id => resolved.cliInstallTimeoutMs !== false && probeContext !== undefined
+      && (id === 'claude' ? claudeEnabled : canSetRuntimePath(id) && savedPaths[id] === undefined && readSavedRuntimePaths()[id] === undefined),
     async verify(id, executable, version, signal) {
       const owner = probeContext
       return owner === undefined ? 'protocol-failed' : verifyCli(owner, probeConfig(id), executable, version, signal)
     },
     logger: (id, error) => { ctx.logger.debug('federated-harness: %s CLI installation: %s', id, error) },
     async onActivated(id) {
-      await localDiscovery
-      detectedHarnesses = [...new Set([...detectedHarnesses ?? [], id])]
+      if (id === 'claude') await refreshClaudeDiscovery()
+      else await recordDiscovery(id, true)
     },
   })
   ctx.effect(() => () => cliInstaller.dispose(), 'federated-harness: CLI installation lifetime')
@@ -900,7 +915,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   // settings panel without a backend.
   ctx.inject(['webServer'], (routeCtx) => {
     const disposers = registerControlRoutes(routeCtx, autoApprove, {
-      federatedRoot: notesRoot, localHarnesses, canSetRuntimePath, modelInsightsRefreshHours: resolved.modelInsightsRefreshHours,
+      federatedRoot: notesRoot, localHarnesses, canSetRuntimePath,
+      ...(claudeEnabled ? { refreshClaudeDiscovery } : {}),
+      modelInsightsRefreshHours: resolved.modelInsightsRefreshHours,
       checkPluginUpdate: () => checkPluginUpdate(resolved.pluginUpdateTimeoutMs),
       listPromptSections: () => promptSections.listSections(),
       ...(resolved.cliInstallTimeoutMs === false ? {} : { cliInstaller }),
@@ -923,6 +940,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...(resolved.codex.provider.model === undefined ? {} : { profileModel: resolved.codex.provider.model }),
       },
       claude: {
+        runtimePathEditable: claudeEnabled,
+        cliInstallEnabled: claudeEnabled && resolved.cliInstallTimeoutMs !== false,
         profileEnabled: resolved.claude.enabled,
         enabledAtLoad: claudeEnabled,
         ...(resolved.claude.provider.model === undefined ? {} : { profileModel: resolved.claude.provider.model }),
@@ -935,13 +954,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       grok: acpPolicy('grok'),
     }, {
       retryRegistration: id => { if (id === 'zcode') retryZcodeRegistration?.() },
-      async record(id: ExternalHarnessId, available: boolean) {
-        await localDiscovery
-        const detected = new Set(detectedHarnesses)
-        if (available) detected.add(id)
-        else detected.delete(id)
-        detectedHarnesses = [...detected]
-      },
+      record: recordDiscovery,
     })
     remoteCtx.effect(
       () => remoteCtx.typert.register(TYPERT_MANIFEST),
@@ -984,6 +997,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       const provider = new ClaudeManagedProvider(
         providerCtx,
         resolved.claude.provider,
+        readSavedClaudeRuntime,
+        () => cliInstaller.selected('claude'),
       )
       provider.persistQuota(quotaStore.slot(provider.info.id))
       providerCtx.federatedHarness.register(provider)
@@ -1026,13 +1041,12 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (resolved.modelProbeWarmup) {
       for (const provider of providers) {
         if (isAcpHarness(provider.info.id)) continue
-        void catalog
-          .models(
-            provider.info.id,
-            async () => await provider.listModels?.() ?? provider.info.models,
-            provider.info.models,
-            { refresh: 'if-stale' },
-          )
+        void runtime.withAccount(provider.info.id, () => catalog.models(
+          provider.info.id,
+          async () => await provider.listModels?.() ?? provider.info.models,
+          provider.info.models,
+          { refresh: 'if-stale' },
+        ))
           .catch((error: unknown) => {
             // A silent warm-up failure leaves the client showing nothing but the
             // transport error, so the probe's own reason is recorded here.

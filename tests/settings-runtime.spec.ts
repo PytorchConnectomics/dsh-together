@@ -56,7 +56,7 @@ class RemoteBridge extends Service {
   constructor(ctx: Context) { super(ctx, 'remoteSshBridge') }
 }
 
-async function mount() {
+async function mount(catalog?: HarnessCatalog) {
   const root = await mkdtemp(join(tmpdir(), 'fh-settings-runtime-'))
   roots.push(root)
   const ctx = new Context()
@@ -68,7 +68,7 @@ async function mount() {
   await ctx.plugin(TokenMeter)
   await ctx.plugin((pluginCtx) => {
     new FederatedHarnessRuntime(pluginCtx, {
-      handoffRoot: join(root, 'federated'), remoteSettingsPath: settingsPath,
+      handoffRoot: join(root, 'federated'), remoteSettingsPath: settingsPath, ...(catalog && { catalog }),
       newConversationDefaults: { harness: 'dsh', mode: 'default' }, maxHistoryMessages: 20,
     })
   })
@@ -379,5 +379,81 @@ describe('Harness runtime settings diagnostics', () => {
       expect.objectContaining({ runtime: { status: 'verified', version: 'fixture-cli' } }),
     ])
     await expect(remote.runtimeStatus('not-a-harness', true)).rejects.toThrow('Unknown external Harness')
+  })
+})
+
+describe('host profile switching', () => {
+  it('keeps native turns and switches mutually exclusive and leaves the other harness available', async () => {
+    const fixture = await mount()
+    const runtime = fixture.ctx.federatedHarness
+    const prepare = vi.fn(async () => {})
+    const change = vi.fn(async () => {})
+    runtime.register({
+      info: { id: 'codex', name: 'Fixture Codex', transport: 'managed-cli', capabilities: [] },
+      prepareAccountSwitch: prepare,
+      async runTurn(request) {
+        await expect(runtime.withAccountSwitch('codex', change)).rejects.toThrow('HARNESS_BUSY')
+        await expect(runtime.withAccountSwitch('claude', async () => 'ok')).resolves.toBe('ok')
+        return complete(request)
+      },
+    })
+    await run(fixture, 'codex')
+    expect(prepare).not.toHaveBeenCalled()
+    await expect(runtime.withAccountSwitch('codex', async () => {
+      await expect(runtime.withAccount('codex', change)).rejects.toThrow('HARNESS_BUSY')
+      await expect(runtime.withAccountSwitch('codex', change)).rejects.toThrow('HARNESS_BUSY')
+      throw new Error('switch failed')
+    })).rejects.toThrow('switch failed')
+    expect(change).not.toHaveBeenCalled()
+    await runtime.withAccountSwitch('codex', change)
+    expect(prepare).toHaveBeenCalledTimes(2)
+    expect(change).toHaveBeenCalledOnce()
+  })
+
+  it('rechecks external profiles before reuse, sharing reads and refusing a reset during a turn', async () => {
+    const { ctx } = await mount()
+    const runtime = ctx.federatedHarness
+    const prepare = vi.fn(async () => {})
+    runtime.register({
+      info: { id: 'codex', name: 'Fixture Codex', transport: 'managed-cli', capabilities: [] },
+      prepareAccountSwitch: prepare,
+      async runTurn(request) { return complete(request) },
+    })
+    let identity = 'first'
+    const read = vi.fn(async () => identity)
+    const dispose = runtime.watchAccount('codex', read)
+    const work = vi.fn(async () => 'result')
+    await Promise.all([runtime.withAccount('codex', work), runtime.withAccount('codex', work)])
+    expect(read).toHaveBeenCalledOnce()
+    expect(prepare).toHaveBeenCalledOnce()
+    await runtime.withAccount('codex', async () => {
+      identity = 'second'
+      await expect(runtime.withAccount('codex', work)).rejects.toThrow('HARNESS_BUSY')
+      await expect(runtime.withAccount('codex', work)).rejects.toThrow('HARNESS_BUSY')
+      expect(work).toHaveBeenCalledTimes(2)
+    })
+    await expect(runtime.withAccount('codex', work)).resolves.toBe('result')
+    expect(prepare).toHaveBeenCalledTimes(2)
+    dispose()
+    identity = 'third'
+    await runtime.withAccount('codex', work)
+    expect(prepare).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops only the switched native catalog from memory and disk before writing', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'together-catalog-'))
+    roots.push(dir)
+    const catalog = new HarnessCatalog(dir)
+    const { ctx } = await mount(catalog)
+    for (const [app, id] of [['codex', 'gpt-5.6-luna'], ['claude', 'deepseek-v4.1-flash']] as const) {
+      await ctx.federatedHarness.withAccount(app, () => catalog.models(app, async () => [{ id, name: id }], []))
+      expect(await readFile(join(dir, `${app}.json`), 'utf8')).toContain(id)
+    }
+    await ctx.federatedHarness.withAccountSwitch('codex', async () => {
+      expect(catalog.peek('codex')).toBeUndefined()
+      await expect(readFile(join(dir, 'codex.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(catalog.peek('claude')?.models).toHaveLength(1)
+      expect(await readFile(join(dir, 'claude.json'), 'utf8')).toContain('deepseek-v4.1-flash')
+    })
   })
 })

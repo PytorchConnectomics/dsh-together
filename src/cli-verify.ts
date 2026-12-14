@@ -7,12 +7,14 @@ import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
 import { type AcpProduct, type AcpProviderConfig, initializeAcp } from './providers/acp.ts'
 import { AcpConnection, AcpRequestError, acpObject } from './providers/acp-connection.ts'
+import { verifyClaudeHandshake, type ClaudeProviderConfig } from './providers/claude.ts'
 import { type CodexProviderConfig } from './providers/codex.ts'
 import { resolveCodexLaunch } from './providers/codex-launch.ts'
 import { codexInitializeParams } from './providers/codex-protocol.ts'
 import { resolveCursorLaunch } from './providers/cursor-launch.ts'
 
 type ProbeConfig = { readonly kind: 'codex'; readonly config: CodexProviderConfig }
+  | { readonly kind: 'claude'; readonly config: ClaudeProviderConfig }
   | { readonly kind: 'acp'; readonly config: AcpProviderConfig; readonly product: AcpProduct }
 
 function reportedVersion(line: string, expected: string): boolean {
@@ -46,13 +48,14 @@ export async function verifyCli(ctx: Context, probe: ProbeConfig, executable: st
   try {
     const launch = probe.kind === 'codex'
       ? await resolveCodexLaunch({ ...probe.config, binaryPath: executable })
-      : probe.product.id === 'cursor'
+      : probe.kind === 'acp' && probe.product.id === 'cursor'
         ? await resolveCursorLaunch(executable, probe.config.env)
         : { argv: [executable] as const, env: probe.config.env }
     // OpenCode's installer is separate from its ACP transport; don't update during the probe.
-    const env = probe.kind === 'acp' && probe.product.id === 'opencode' ? { ...launch.env, OPENCODE_DISABLE_AUTOUPDATE: 'true' } : launch.env
+    const env = probe.kind === 'claude' ? { CLAUDE_CONFIG_DIR: cwd, HOME: cwd, USERPROFILE: cwd, DISABLE_AUTOUPDATER: '1' }
+      : probe.kind === 'acp' && probe.product.id === 'opencode' ? { ...launch.env, OPENCODE_DISABLE_AUTOUPDATE: 'true' } : launch.env
     const noUpdate = probe.kind === 'acp' && probe.product.id === 'grok' ? ['--no-auto-update'] : []
-    const versionSignal = AbortSignal.any([signal, AbortSignal.timeout(probe.kind === 'codex' ? probe.config.versionProbeTimeoutMs : probe.config.startupTimeoutMs)])
+    const versionSignal = AbortSignal.any([signal, AbortSignal.timeout(probe.kind === 'codex' ? probe.config.versionProbeTimeoutMs : probe.kind === 'claude' ? 10_000 : probe.config.startupTimeoutMs)])
     child = ctx.subprocess.spawn({
       argv: [...launch.argv, ...noUpdate, '--version'], cwd, env, signal: versionSignal, graceMs: probe.config.disposeGraceMs,
       stdio: { stdin: 'ignore', stdout: { maxBytes: 2048 }, stderr: { maxBytes: 2048 } },
@@ -64,7 +67,11 @@ export async function verifyCli(ctx: Context, probe: ProbeConfig, executable: st
     await stop()
 
     phase = 'protocol-failed'
-    const handshake = AbortSignal.any([signal, AbortSignal.timeout(probe.kind === 'codex' ? 15_000 : probe.config.startupTimeoutMs)])
+    const handshake = AbortSignal.any([signal, AbortSignal.timeout(probe.kind === 'acp' ? probe.config.startupTimeoutMs : 15_000)])
+    if (probe.kind === 'claude') {
+      await verifyClaudeHandshake(ctx, executable, cwd, probe.config.disposeGraceMs, handshake)
+      return 'ready' as const
+    }
     child = ctx.subprocess.spawn({
       argv: [...launch.argv, ...(probe.kind === 'codex' ? ['app-server'] : probe.product.argv)], cwd, env, signal: handshake,
       graceMs: probe.config.disposeGraceMs, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 2048 } },

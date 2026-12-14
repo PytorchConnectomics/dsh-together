@@ -1258,6 +1258,7 @@ export class ZcodeManagedProvider implements HarnessProvider {
       }
       return await this.project(request, sessionId!, payload, live, resultType === 'cancelled' ? 'interrupted' : 'completed')
     } finally {
+      live.abandon()
       request.signal.removeEventListener('abort', onAbort)
       this.active.delete(sessionId!)
     }

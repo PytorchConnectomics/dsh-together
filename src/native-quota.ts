@@ -284,6 +284,8 @@ export function parseNativeQuota(value: unknown): NativeQuota {
 
 /** Durable last result of one Harness's quota probe. */
 export interface NativeQuotaSlot {
+  /** Remove the previous account before allowing a profile change. */
+  clear?(): Promise<void>
   /** @returns The last stored result, if any. */
   load(): Promise<NativeQuota | undefined>
   /** @param quota - A settled probe result; ready values are stored, a reasoned unavailable state removes the entry. */
@@ -295,11 +297,32 @@ export class NativeQuotaCache {
   private pending: Promise<NativeQuota> = Promise.resolve({ status: 'not-loaded' })
   private settled: NativeQuota | undefined
   private running = 0
+  private probes = 0
   private slot: NativeQuotaSlot | undefined
 
   /** @param slot - Durable storage for this Harness; results are saved there once they settle. */
   persist(slot: NativeQuotaSlot): void {
     this.slot = slot
+  }
+
+  /** Model discovery returns before the native quota request and process shutdown finish. */
+  async collectForProbe(work: () => Promise<QuotaValues>, signal: AbortSignal, close: () => Promise<void>): Promise<void> {
+    this.probes++
+    try {
+      await this.collect(work, signal)
+    } finally {
+      try { await close() } finally { this.probes-- }
+    }
+  }
+
+  /** @returns Whether a model probe still owns a native process. */
+  get probing(): boolean { return this.probes > 0 }
+
+  /** Detach late results from the previous account before removing its durable quota. */
+  async forget(): Promise<void> {
+    this.pending = Promise.resolve({ status: 'not-loaded' })
+    this.settled = undefined
+    await this.slot?.clear?.()
   }
 
   /**

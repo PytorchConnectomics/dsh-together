@@ -1,5 +1,9 @@
+import type { ClaudeRuntime } from '../runtime-paths.ts'
+import { claudeLaunchOptions, claudeVersion, resolveClaudeLaunch, type ClaudeLaunch } from './claude-launch.ts'
 import { NativeQuotaCache, claudeQuota, type NativeQuotaSlot } from '../native-quota.ts'
 import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { bridgeReadRule } from '../readonly-approval.ts'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -45,6 +49,47 @@ let claudeAgentSdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | u
 function loadClaudeAgentSdk(): Promise<typeof import('@anthropic-ai/claude-agent-sdk')> {
   claudeAgentSdk ??= import('@anthropic-ai/claude-agent-sdk')
   return claudeAgentSdk
+}
+
+/**
+ * @param ctx - Owner of the staged CLI process.
+ * @param executable - Verified archive member, not the active CLI.
+ * @param cwd - Isolated temporary home, removed by the installer.
+ * @param graceMs - Host termination grace period.
+ * @param signal - Installation lifetime and handshake timeout.
+ * @returns Once the SDK receives its control response and the process has exited. Sends no prompt.
+ */
+export async function verifyClaudeHandshake(ctx: Context, executable: string, cwd: string, graceMs: number, signal: AbortSignal): Promise<void> {
+  const { query } = await loadClaudeAgentSdk()
+  signal.throwIfAborted()
+  const controller = new AbortController()
+  const abort = () => controller.abort(signal.reason)
+  signal.addEventListener('abort', abort, { once: true })
+  const children: SubprocessHandle[] = []
+  let handle: Query | undefined
+  try {
+    handle = query({
+      prompt: (async function* () { await new Promise<void>(resolve => controller.signal.addEventListener('abort', () => resolve(), { once: true })) })(),
+      options: {
+        cwd, pathToClaudeCodeExecutable: executable, abortController: controller,
+        env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: cwd, USERPROFILE: cwd,
+          CLAUDE_CONFIG_DIR: cwd, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },
+        persistSession: false, settingSources: [], strictMcpConfig: true, tools: [],
+        spawnClaudeCodeProcess: spawn => {
+          const child = ctx.subprocess.spawn(claudeSpawnSpec(spawn, graceMs))
+          children.push(child)
+          return new ManagedClaudeProcess(child)
+        },
+      },
+    })
+    const result = await handle.initializationResult()
+    if (!Array.isArray(result.models)) throw new Error('Invalid Claude Code initialization response')
+    signal.throwIfAborted()
+  } finally {
+    signal.removeEventListener('abort', abort)
+    controller.abort()
+    await dispose(handle, children)
+  }
 }
 
 /** Deployment-owned Claude Code process and permission settings. */
@@ -320,6 +365,7 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
   /** Connections outlive foreground turns until settings or session ownership change. */
   private readonly sessions = new Map<string, {
     readonly settings: string
+    readonly launch: ClaudeLaunch
     sharedToolsSignature: string | undefined
     readonly runner: ClaudeQuerySession
     readonly subagentProjection: ExternalSubagentProjector
@@ -329,6 +375,8 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
   constructor(
     private readonly ctx: Context,
     private readonly config: ClaudeProviderConfig,
+    private readonly selection: () => ClaudeRuntime = () => ({ source: 'sdk' }),
+    private readonly managed: () => Promise<string | undefined> = async () => undefined,
   ) {
     this.info = claudeProviderInfo(config.models, config.model)
   }
@@ -359,6 +407,19 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
 
   async dispose(): Promise<void> {
     this.disposed = true
+    await this.stopSessions()
+  }
+
+  async prepareAccountSwitch(): Promise<void> {
+    if (this.quota.probing || [...this.sessions.values()].some(session => session.runner.blocksAccountSwitch)) throw new Error('HARNESS_BUSY')
+    const env = this.childEnv()
+    if ((env.CLAUDE_CONFIG_DIR && resolve(env.CLAUDE_CONFIG_DIR) !== join(homedir(), '.claude'))
+      || (env.HOME && resolve(env.HOME) !== homedir())) throw new Error('HARNESS_CUSTOM_HOME')
+    await this.stopSessions()
+    await this.quota.forget()
+  }
+
+  private async stopSessions(): Promise<void> {
     const sessions = [...this.sessions.values()]
     const outcomes = await Promise.allSettled(sessions.map(owned => owned.runner.stop()))
     this.sessions.clear()
@@ -370,8 +431,8 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
    * Pass the scrubbed parent environment and deployment overrides to the SDK.
    * The plugin does not set an SDK entrypoint or client-app marker.
    */
-  private childEnv(): Record<string, string> {
-    return { ...scrubbedParentEnv(), ...this.config.env }
+  private childEnv(launch?: ClaudeLaunch): Record<string, string> {
+    return { ...scrubbedParentEnv(), ...this.config.env, ...(launch?.source === 'managed' ? { DISABLE_AUTOUPDATER: '1' } : {}) }
   }
 
   private modelSettings(): Pick<Options, 'settings'> {
@@ -379,17 +440,37 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
     return modelOverrides === undefined || Object.keys(modelOverrides).length === 0 ? {} : { settings: { modelOverrides } }
   }
 
-  /** @returns SDK availability and installed SDK version without starting Claude Code. */
-  async inspectRuntime(): Promise<HarnessRuntimeDetails> {
+  private resolveLaunch(): Promise<ClaudeLaunch> {
+    return resolveClaudeLaunch(this.selection(), this.config.env, this.managed)
+  }
+
+  /** Report the SDK and the selected Claude Code core separately. */
+  async inspectRuntime(probe = false): Promise<HarnessRuntimeDetails> {
+    let sdkVersion: string | undefined
     try {
       const entry = import.meta.resolve('@anthropic-ai/claude-agent-sdk')
-      const manifest: unknown = JSON.parse(await readFile(new URL('./package.json', entry), 'utf8'))
-      const version = typeof manifest === 'object' && manifest !== null && 'version' in manifest
-        && typeof manifest.version === 'string' ? manifest.version : undefined
-      return { status: 'resolved', source: 'sdk', ...(version === undefined ? {} : { version }) }
+      const versionOf = async (name: string) => {
+        const manifest: unknown = JSON.parse(await readFile(new URL(name, entry), 'utf8'))
+        if (typeof manifest !== 'object' || manifest === null || !('version' in manifest) || typeof manifest.version !== 'string') {
+          throw new Error(`Missing Claude version in ${name}`)
+        }
+        return manifest.version
+      }
+      sdkVersion = await versionOf('./package.json')
+      const launch = await this.resolveLaunch()
+      if (launch.source === 'sdk') return { status: 'resolved', source: 'sdk', sdkVersion, version: await versionOf('./manifest.json') }
+      const { source, executable } = launch
+      if (!probe) return { status: 'resolved', source, executable, sdkVersion }
+      try {
+        const version = await claudeVersion(this.ctx, executable, this.config.disposeGraceMs, this.config.env)
+        return { status: 'verified', source, executable, sdkVersion, version }
+      } catch (error) {
+        this.ctx.logger.debug('Claude Code version probe failed: %s', error)
+        return { status: 'probe-failed', source, executable, sdkVersion }
+      }
     } catch (error) {
-      this.ctx.logger.debug('Claude Agent SDK inspection failed: %s', error)
-      return { status: 'unavailable', source: 'sdk' }
+      this.ctx.logger.debug('Claude runtime inspection failed: %s', error)
+      return { status: 'unavailable', ...(sdkVersion === undefined ? {} : { sdkVersion }) }
     }
   }
 
@@ -408,13 +489,15 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
     const controller = new AbortController()
     const children: SubprocessHandle[] = []
     const { query } = await loadClaudeAgentSdk()
+    const launch = await this.resolveLaunch()
     const handle = query({
       prompt: (async function* () { await new Promise(() => {}) })(),
       options: {
         abortController: controller,
         cwd: process.cwd(),
         permissionMode: 'default',
-        env: this.childEnv(),
+        env: this.childEnv(launch),
+        ...claudeLaunchOptions(launch),
         ...this.modelSettings(),
         spawnClaudeCodeProcess: (spawn: SpawnOptions) => {
           const spawned = this.ctx.subprocess.spawn(claudeSpawnSpec(spawn, this.config.disposeGraceMs))
@@ -434,8 +517,8 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
         await close()
         return models
       }
-      void this.quota.collect(async () => claudeQuota(await handle.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })), controller.signal)
-        .then(close).catch(error => this.ctx.logger.debug('Claude model probe cleanup failed: %s', error))
+      void this.quota.collectForProbe(async () => claudeQuota(await handle.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })), controller.signal, close)
+        .catch(error => this.ctx.logger.debug('Claude model probe cleanup failed: %s', error))
       return models
     } catch (error) {
       await close()
@@ -484,8 +567,14 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
     request.signal.throwIfAborted()
     if (this.disposed) throw new Error('federated-harness: Claude provider is disposed')
     const key = String(request.dshSessionId)
+    const previous = this.sessions.get(key)
+    // A pending native job must drain on its original connection, even after a CLI upgrade.
+    const launch = previous && (request.continuation !== undefined || previous.runner.blocksAccountSwitch)
+      ? previous.launch : await this.resolveLaunch()
+    request.signal.throwIfAborted()
+    if (this.disposed) throw new Error('federated-harness: Claude provider is disposed')
     const settings = JSON.stringify([
-      request.cwd, request.mode, request.permission, request.model ?? this.config.model,
+      launch, request.cwd, request.mode, request.permission, request.model ?? this.config.model,
       claudeEffort(request.effort ?? this.config.effort), request.remoteMcp, request.federatedMcp,
       request.unifiedPrompt, request.customSystemPrompt,
     ])
@@ -508,7 +597,11 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
       throw new Error('federated-harness: Claude background connection settings changed')
     }
     if (owned === undefined) {
-      owned = { settings, sharedToolsSignature: request.sharedToolsSignature, ...this.createSession(request, sdk, truncation) }
+      const version = launch.source !== 'sdk' && (request.remoteMcp !== undefined || request.federatedMcp !== undefined)
+        ? await claudeVersion(this.ctx, launch.executable, this.config.disposeGraceMs, this.config.env, request.signal) : undefined
+      request.signal.throwIfAborted()
+      if (this.disposed || this.sessions.has(key)) throw new Error('Claude session ownership changed during startup')
+      owned = { settings, launch, sharedToolsSignature: request.sharedToolsSignature, ...this.createSession(request, sdk, launch, version, truncation) }
       this.sessions.set(key, owned)
     } else {
       owned.sharedToolsSignature = request.sharedToolsSignature
@@ -538,6 +631,8 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
   private createSession(
     request: HarnessTurnRequest,
     sdk: typeof import('@anthropic-ai/claude-agent-sdk'),
+    launch: ClaudeLaunch,
+    version: string | undefined,
     truncation?: { readonly resumeSessionAt: string; readonly resumeDropsTurn: string },
   ): { readonly runner: ClaudeQuerySession; readonly subagentProjection: ExternalSubagentProjector } {
     let session: ClaudeQuerySession
@@ -572,7 +667,8 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
       permissionMode,
       tools: { type: 'preset', preset: 'claude_code' },
       ...(disallowedTools.length === 0 ? {} : { disallowedTools: [...disallowedTools] }),
-      env: this.childEnv(),
+      env: this.childEnv(launch),
+      ...claudeLaunchOptions(launch, version),
       ...this.modelSettings(),
       ...((request.model ?? this.config.model) === undefined ? {} : { model: request.model ?? this.config.model }),
       ...(effort === undefined ? {} : { effort }),

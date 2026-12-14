@@ -5,7 +5,7 @@
  * @module dsh-federated-harness/catalog
  */
 
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { ModelCatalogRefresh } from './invocations.ts'
@@ -153,6 +153,15 @@ export class HarnessCatalog {
   /** Return the in-memory entry without starting a probe or reading disk. */
   peek(harness: ExternalHarnessId): HarnessCatalogEntry | undefined {
     return this.entries.get(harness)
+  }
+
+  /** Drop a previous account's disk and memory rows while native work is excluded. */
+  async forget(harness: 'codex' | 'claude'): Promise<void> {
+    if (this.cacheDirectory !== undefined) await rm(join(this.cacheDirectory, `${harness}.json`), { force: true })
+    this.entries.delete(harness)
+    this.failed.delete(harness)
+    this.restoring.delete(harness)
+    this.restored.delete(harness)
   }
 
   /**

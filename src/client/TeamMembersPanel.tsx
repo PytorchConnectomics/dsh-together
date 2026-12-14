@@ -320,7 +320,9 @@ export function TeamMembersPanel({ t, model, loadModels, loadDshModels, subscrib
   useEffect(() => hasDshMember ? subscribeDshCatalog?.(() => { void load('dsh', true) }) : undefined,
     [hasDshMember, load, subscribeDshCatalog])
   useEffect(() => subscribeNativeCatalog?.(({ harness, result }) => {
-    setCatalogs(current => ({ ...current, [harness]: nativeCatalog(result) }))
+    if (result === null) refreshPending.current.delete(harness)
+    setCatalogs(current => ({ ...current, [harness]: result === null
+      ? { models: [], loading: false, failed: false } : nativeCatalog(result) }))
   }), [subscribeNativeCatalog])
   const commit = (next: TeamSettings): void => {
     setValue(next)

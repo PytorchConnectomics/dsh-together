@@ -1,7 +1,15 @@
 /** Local runtime paths entered by the user, independent of Host Profile pins. */
+import { z } from 'zod'
 import { constants, accessSync, statSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import { isRuntimePathHarness, type RuntimePathHarnessId } from './harness-ids.ts'
+
+/** A single selection prevents a stale custom path from overriding another source. */
+export const claudeRuntimeSchema = z.union([
+  z.strictObject({ source: z.enum(['sdk', 'system', 'managed']) }),
+  z.strictObject({ source: z.literal('custom'), path: z.string().trim().refine(path => isRuntimePath('claude', path)) }),
+])
+export type ClaudeRuntime = z.infer<typeof claudeRuntimeSchema>
 
 /** Saved path overrides. A write patch can use an empty string to clear an entry. */
 export type RuntimePaths = Readonly<Partial<Record<RuntimePathHarnessId, string>>>
@@ -12,7 +20,7 @@ export function zcodeCorePath(path: string): string {
 }
 
 /** Accept only full local paths of the kind the adapter can launch. */
-export function isRuntimePath(id: RuntimePathHarnessId, path: string, platform: NodeJS.Platform = process.platform): boolean {
+export function isRuntimePath(id: RuntimePathHarnessId | 'claude', path: string, platform: NodeJS.Platform = process.platform): boolean {
   if (/[\u0000-\u001f\u007f]/u.test(path) || path === '') return false
   if (platform === 'win32') {
     if (!/^[a-z]:[\\/]/iu.test(path) || /[:*?"<>|]/u.test(path.slice(2))) return false
@@ -39,7 +47,7 @@ export function parseStoredRuntimePaths(value: unknown): RuntimePaths {
 }
 
 /** Validate the targeted local file without running it. */
-export function runtimePathExists(id: RuntimePathHarnessId, path: string): boolean {
+export function runtimePathExists(id: RuntimePathHarnessId | 'claude', path: string): boolean {
   try {
     const file = id === 'zcode' ? zcodeCorePath(path) : path
     if (file !== path && !statSync(join(path, 'Contents', 'Info.plist')).isFile()) return false

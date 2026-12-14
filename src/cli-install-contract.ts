@@ -1,13 +1,13 @@
 /** Settings-only install requests for separately distributed Harness runtimes. */
 import { isAcpHarness, type AcpHarnessId } from './harness-ids.ts'
 
-export type CliHarnessId = 'codex' | AcpHarnessId
+export type CliHarnessId = 'codex' | 'claude' | AcpHarnessId
 
 export const CLI_INSTALL_ROUTE = '/api/federated-harness/cli-install'
 
 /** Check a Harness ID before looking up its fixed distribution channel. */
 export function isCliHarness(id: unknown): id is CliHarnessId {
-  return id === 'codex' || isAcpHarness(id)
+  return id === 'codex' || id === 'claude' || isAcpHarness(id)
 }
 
 export type CliInstallPlan =

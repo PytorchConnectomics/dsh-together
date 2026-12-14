@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingHttpHeaders } from 'node:http'
 import type { RuntimePathHarnessId } from './harness-ids.ts'
-import { patchRuntimePaths } from './runtime-paths.ts'
+import { claudeRuntimeSchema, patchRuntimePaths, runtimePathExists } from './runtime-paths.ts'
 import { automaticReviewModel } from './review-model.ts'
 import type { HarnessId } from './contracts.ts'
 import {
@@ -121,6 +121,8 @@ export interface ControlRouteHost {
 interface ControlRouteOptions {
   readonly federatedRoot?: string
   readonly localHarnesses?: () => Promise<readonly HarnessId[]>
+  /** Present only when Claude is configurable. Recheck availability without executing the selected file. */
+  readonly refreshClaudeDiscovery?: () => Promise<void>
   readonly canSetRuntimePath?: (id: RuntimePathHarnessId) => boolean
   readonly modelInsightsRefreshHours?: number | false
   readonly cliInstaller?: Pick<CliInstaller, 'plan' | 'install'>
@@ -467,12 +469,20 @@ export function registerControlRoutes(
           json(response, 400, { error: 'modelEfforts must be an object' })
           return
         }
-        if (body.runtimePaths !== undefined && !isLocalRuntimePathWrite(ctx, request)) {
+        if ((body.runtimePaths !== undefined || body.claudeRuntime !== undefined) && !isLocalRuntimePathWrite(ctx, request)) {
           json(response, 403, { error: 'Runtime paths must be edited in the local Host settings page' })
           return
         }
         const appearance = body.appearance === undefined ? undefined : appearanceSchema.parse(body.appearance)
         const current = readRemoteBridgeSettings()
+        let claudeRuntime = current.claudeRuntime
+        if (body.claudeRuntime !== undefined) {
+          if (!options?.refreshClaudeDiscovery) throw new Error('Claude runtime is not editable')
+          claudeRuntime = claudeRuntimeSchema.parse(body.claudeRuntime)
+          if (claudeRuntime.source === 'custom' && !runtimePathExists('claude', claudeRuntime.path)) {
+            throw new Error('Expected an executable Claude Code file at an absolute local path')
+          }
+        }
         const runtimePaths = body.runtimePaths === undefined ? current.runtimePaths
           : patchRuntimePaths(current.runtimePaths, body.runtimePaths, options?.canSetRuntimePath ?? (() => false))
         // Panel posts carry one knob at a time; each merges into the stored
@@ -500,6 +510,7 @@ export function registerControlRoutes(
         const mergedAppearance = mergeAppearance(current.appearance, appearance)
         const saved: RemoteBridgeSettings = {
           ...(mergedAppearance === undefined ? {} : { appearance: mergedAppearance }),
+          ...(claudeRuntime === undefined ? {} : { claudeRuntime }),
           ...(runtimePaths === undefined ? {} : { runtimePaths }),
           ...(modelAvailability === undefined ? {} : { modelAvailability }),
           dshRemoteMode: body.dshRemoteMode ?? current.dshRemoteMode,
@@ -533,6 +544,7 @@ export function registerControlRoutes(
           return
         }
         writeRemoteBridgeSettings(saved)
+        if (body.claudeRuntime !== undefined) await options?.refreshClaudeDiscovery?.()
         if (body.agentTeamMode !== undefined && agentTeamMode !== undefined && agentTeamMode !== 'manual') {
           const agents = (ctx as unknown as { get(key: string): unknown }).get('agents') as
             | { list?(): Iterable<{ session?: { header?: { parentSession?: unknown } } }> }

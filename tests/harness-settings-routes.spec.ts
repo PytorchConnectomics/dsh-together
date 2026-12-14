@@ -74,7 +74,9 @@ describe('Harness settings routes', () => {
   const cliInstall = vi.fn(async (): Promise<CliInstallResult> => ({ status: 'ready', version: '1.2.3' }))
   const checkPluginUpdate = vi.fn<() => Promise<PluginRelease>>()
 
+  const refreshClaudeDiscovery = vi.fn(async () => {})
   beforeEach(async () => {
+    refreshClaudeDiscovery.mockClear()
     root = await mkdtemp(join(tmpdir(), 'fh-settings-routes-'))
     vi.stubEnv('DSH_HOME', root)
     ctx = new Context()
@@ -90,6 +92,7 @@ describe('Harness settings routes', () => {
     dispose = registerControlRoutes(ctx, reviewer, { federatedRoot: join(root, 'federated-harness'), localHarnesses: async () => ['cursor'],
       cliInstaller: { plan: cliPlan, install: cliInstall },
       checkPluginUpdate,
+      refreshClaudeDiscovery,
       canSetRuntimePath: id => id === 'codex' || id === 'zcode' })
   })
 
@@ -170,6 +173,24 @@ describe('Harness settings routes', () => {
       cookie: local.headers.cookie, [DESKTOP_RUNTIME_PATH_HEADER]: '1' } }
     expect((await call(CLI_INSTALL_ROUTE, 'POST', { action: 'install', harness: 'codex', ticket }, desktop)).status).toBe(200)
     expect(cliInstall).toHaveBeenCalledWith('codex', ticket)
+  })
+
+  it('accepts atomic Claude source changes only from authenticated local settings', async () => {
+    const path = join(root, 'Claude Code.exe')
+    await writeFile(path, '', { mode: 0o700 })
+    const save = (claudeRuntime: object, source: Pick<RouteRequest, 'headers' | 'socket'> = localBrowser) =>
+      call(BRIDGE_SETTINGS_ROUTE, 'POST', { claudeRuntime }, source)
+    expect((await save({ source: 'system' }, { ...localBrowser, socket: { remoteAddress: '192.0.2.1' } })).status).toBe(403)
+    expect((await save({ source: 'custom', path })).body.claudeRuntime).toEqual({ source: 'custom', path })
+    for (const bad of [{ source: 'custom', path: 'claude' }, { source: 'custom', path: `${path}.missing` }, { source: 'system', path }, { source: 'other' }]) {
+      expect((await save(bad)).status).toBe(400)
+    }
+    expect(refreshClaudeDiscovery).toHaveBeenCalledOnce()
+    expect(readRemoteBridgeSettings().claudeRuntime).toEqual({ source: 'custom', path })
+    for (const source of ['system', 'managed', 'sdk']) {
+      expect((await save({ source })).body.claudeRuntime).toEqual({ source })
+      expect(readRemoteBridgeSettings().claudeRuntime).toEqual({ source })
+    }
   })
 
   it('stores only existing local runtime paths and clears one without dropping others', async () => {

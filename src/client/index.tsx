@@ -19,7 +19,7 @@ import { HarnessBadge } from './HarnessBadge.tsx'
 import type { HarnessQuotaLoader } from './HarnessQuota.tsx'
 import { HarnessSelector } from './HarnessSelector.tsx'
 import { createModelMenuOptionsHost } from './ModelMenuOptions.tsx'
-import { createNativeCatalogEvents } from './model-catalog-events.ts'
+import { createNativeCatalogEvents, watchAccountChanges } from './model-catalog-events.ts'
 import { isExternalHarness } from '../harness-ids.ts'
 import { HarnessSettingsPage } from './HarnessSettingsPage.tsx'
 import { registeredToolIds } from './toolDisplay.ts'
@@ -122,7 +122,7 @@ export function apply(ctx: ClientContext): void {
     const pending: Promise<FederatedModelsResult> = mountModels().then(async handle => {
       const result = await handle.models(harness, refresh)
       if (!result.ok) throw new Error(result.error.message)
-      if (modelRequests.get(requestKey) !== pending) return result.value
+      if (modelRequests.get(requestKey) !== pending) return modelCache.get(harness) ?? { ok: false }
       const current = modelCache.get(harness)
       if (current !== undefined && (refresh === false
         || refresh === 'if-stale' && current !== cached && current.needsRefresh !== true)) return current
@@ -139,6 +139,13 @@ export function apply(ctx: ClientContext): void {
       if (modelRequests.get(requestKey) === pending) modelRequests.delete(requestKey)
     }
   }
+  if (typeof window !== 'undefined') ctx.effect(() => watchAccountChanges(window, (id, refresh) => {
+    if (!isExternalHarness(id)) return
+    modelCache.delete(id)
+    for (const key of modelRequests.keys()) if (key.startsWith(`${id}/`)) modelRequests.delete(key)
+    nativeCatalogEvents.publish({ harness: id, result: null })
+    if (refresh) void loadModels(id, true).catch(() => undefined)
+  }), 'federated-harness: native profile changes')
   const loadQuota: HarnessQuotaLoader = async harness => {
     const result = await (await mountModels()).nativeQuota(harness)
     if (!result.ok) throw new Error(result.error.message)

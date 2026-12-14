@@ -581,11 +581,14 @@ export interface HarnessRuntimeDetails {
   readonly status: 'resolved' | 'verified' | 'unavailable' | 'probe-failed'
   readonly source?: 'managed' | 'explicit' | 'env' | 'path' | 'bundled' | 'sdk' | 'app'
   readonly executable?: string
+  readonly sdkVersion?: string
   readonly version?: string
 }
 
 /** Runtime adapter for one full Harness. */
 export interface HarnessProvider {
+  /** Drain idle native connections and discard account-specific quota before a host switch. */
+  prepareAccountSwitch?(): Promise<void>
   readonly info: HarnessProviderInfo
   /** Read quota from an existing native model probe without starting a connection. */
   readQuota?(): Promise<NativeQuota>

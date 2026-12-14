@@ -16,6 +16,7 @@ import { SharedToolLease, publishTurnManifest } from '../../src/shared-tool-turn
 import * as receipts from '../../src/shared-tool-results.ts'
 import { sharedToolTitle } from '../../src/tool-titles.ts'
 import { TEAM_TASK_TOOLS } from '../../src/team-settings.ts'
+import { DEFAULT_AGENT_TEAM_MODE } from '../../src/remote-bridge.ts'
 
 export const repositoryRoot = realpathSync(fileURLToPath(new URL('../../', import.meta.url)))
 if (process.env.TASK_TOOLS_ROOT) assert.equal(realpathSync(process.env.TASK_TOOLS_ROOT), repositoryRoot)
@@ -57,7 +58,7 @@ export function fixture({ readFile = files.readFile } = {}) {
   const special = []
   const settings = { sharedTools: { team_task_list: true, exit_plan_mode: true, other: true, present: true } }
   const bindings = { ...files, readFile, join, AsyncLocalStorage, SharedToolLease, publishTurnManifest, ...catalog, ...receipts,
-    readRemoteBridgeSettings: () => settings,
+    DEFAULT_AGENT_TEAM_MODE, readRemoteBridgeSettings: () => settings,
     sharedMemberTools: () => [], TEAM_TASK_TOOLS, TEMPLATE_TOOLS: ['get_team_member_template', 'manage_team_member_template'],
     sharedToolTitle, SESSION_QUERY_TOOL: 'dsh_session_query', GOAL_UPDATE_TOOL: 'dsh_goal_update', SKILL_READ_TOOL: 'dsh_skill_read',
     recordOpenFile: (...args) => { special.push(['open', ...args]) },

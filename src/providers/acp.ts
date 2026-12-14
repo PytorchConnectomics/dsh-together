@@ -1,6 +1,7 @@
 /** Shared ACP turn driver; product launch details are supplied by the Host profile. */
 import { nativeTodos } from '../native-tasks.ts'
 import { LlmError } from '@deepseek-ai/dsh-llm'
+import type { FederatedFailureCode } from '../harness-errors.ts'
 import { Buffer } from 'node:buffer'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -79,6 +80,24 @@ export function acpProviderInfo(product: AcpProduct, config: AcpProviderConfig):
 
 const cancelled = { outcome: { outcome: 'cancelled' } } as const
 const stopReasons = new Set(['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'])
+const ANTIGRAVITY_ERROR_BANNER = /^\n\u26a0 ([\s\S]+?)\n$/u
+const ANTIGRAVITY_STEP_MESSAGE_ID = /^step-\d+$/u
+
+function parseAntigravityErrorBanner(delta: string): string | undefined {
+  const match = ANTIGRAVITY_ERROR_BANNER.exec(delta)
+  const detail = match?.[1]?.trim()
+  return detail !== undefined && detail !== '' ? detail : undefined
+}
+
+function classifyAntigravityErrorBanner(message: string): FederatedFailureCode {
+  if (/\b(?:quota|credits?|billing|usage\s+limit)\b|额度|配额/iu.test(message)) return 'FEDERATED_HARNESS_QUOTA'
+  if (/\b(?:429|rate[\s_-]*limit|too\s+many\s+requests|resource_exhausted)\b|限流|过于频繁/iu.test(message)) return 'FEDERATED_HARNESS_RATE_LIMIT'
+  if (/\b(?:401|403|unauthenticated|unauthorized|authentication|invalid[\s_-]*api[\s_-]*key|sign[\s_-]*in|credential|oauth)\b|未登录|登录已过期|鉴权|认证失败/iu.test(message)) return 'FEDERATED_HARNESS_AUTH'
+  if (/\b(?:context[\s_-]*(?:window|length)|prompt\s+is\s+too\s+long|input\s+is\s+too\s+long|maximum\s+context|token\s+limit)\b|上下文(?:过长|超限)/iu.test(message)) return 'FEDERATED_HARNESS_CONTEXT_LIMIT'
+  if (/\b(?:408|504|timeout|timed\s+out|deadline[\s_-]*exceeded)\b|超时/iu.test(message)) return 'FEDERATED_HARNESS_TIMEOUT'
+  if (/\b(?:502|503|bad\s+gateway|service\s+unavailable|econnreset|econnrefused|connection\s+(?:reset|refused|closed)|network\s+error)\b/iu.test(message)) return 'FEDERATED_HARNESS_TRANSPORT'
+  return 'FEDERATED_HARNESS_FAILED'
+}
 
 interface AcpPrompt {
   readonly interactionSignal: AbortSignal
@@ -444,11 +463,38 @@ export class AcpManagedProvider implements HarnessProvider {
       catch { /* Termination in finally still stops the child when the pipe is closed. */ }
     }
     request.signal.addEventListener('abort', cancel, { once: true })
+    let ordinal = 0
+    let text = ''
+    let thought = ''
+    const seenTextMessageIds = new Set<string>()
+    let pendingAntigravityError: { readonly messageId: string | undefined; readonly raw: string; readonly detail: string } | undefined
+    const emitTextDelta = (delta: string): void => {
+      text += delta
+      request.emit({ type: 'assistant-delta', id: `${prefix}:${ordinal}`, text: delta })
+    }
+    const releasePendingAntigravityError = (): void => {
+      if (pendingAntigravityError === undefined) return
+      const released = pendingAntigravityError
+      pendingAntigravityError = undefined
+      if (released.messageId !== undefined) seenTextMessageIds.add(released.messageId)
+      emitTextDelta(released.raw)
+    }
+    const turnPrefix = `acp:${(request.binding?.cursor ?? 0) + 1}`
+    let prefix = turnPrefix
+    const flush = (phase: 'commentary' | 'final') => {
+      if (text === '' && thought === '') return
+      request.emit({ type: 'assistant', id: `${prefix}:${ordinal}`, phase, content: [
+        ...(thought === '' ? [] : [{ type: 'reasoning' as const, text: thought }]),
+        ...(text === '' ? [] : [{ type: 'text' as const, text }]),
+      ] })
+      text = ''; thought = ''; ordinal += 1
+    }
     try {
       if (child.stdin === undefined || child.stdout === undefined) throw new Error('ACP subprocess did not expose stdio')
       // Calls are shown once their input is known; some agents send it in a later update.
       const tools = new Map<string, { state: AcpToolState; started: boolean; done: boolean }>()
       const showTool = (id: string, update: Record<string, unknown>, force: boolean): void => {
+        releasePendingAntigravityError()
         const known = tools.get(id) ?? { state: {}, started: false, done: false }
         known.state = mergeAcpTool(known.state, update)
         tools.set(id, known)
@@ -458,20 +504,7 @@ export class AcpManagedProvider implements HarnessProvider {
         const display = acpToolDisplay(known.state, request.cwd)
         request.emit({ type: 'tool-started', id, name: display.name, arguments: display.arguments })
       }
-      let ordinal = 0
       let formOrdinal = 0
-      let text = ''
-      let thought = ''
-      const turnPrefix = `acp:${(request.binding?.cursor ?? 0) + 1}`
-      let prefix = turnPrefix
-      const flush = (phase: 'commentary' | 'final') => {
-        if (text === '' && thought === '') return
-        request.emit({ type: 'assistant', id: `${prefix}:${ordinal}`, phase, content: [
-          ...(thought === '' ? [] : [{ type: 'reasoning' as const, text: thought }]),
-          ...(text === '' ? [] : [{ type: 'text' as const, text }]),
-        ] })
-        text = ''; thought = ''; ordinal += 1
-      }
       const confirmPromptAccepted = (): Promise<void> => {
         promptAccepted ??= request.onPromptAccepted?.({ ...binding, cursor: binding.cursor + 1 }) ?? Promise.resolve()
         return promptAccepted
@@ -528,6 +561,7 @@ export class AcpManagedProvider implements HarnessProvider {
           const todos = nativeTodos(update?.entries)
           if (todos !== undefined) {
             await confirmPromptAccepted()
+            releasePendingAntigravityError()
             request.emit({ type: 'tasks', todos })
           }
         } else if (kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
@@ -535,9 +569,31 @@ export class AcpManagedProvider implements HarnessProvider {
           if (delta === '') return
           await confirmPromptAccepted()
           const reasoning = kind === 'agent_thought_chunk'
-          if (reasoning) thought += delta
-          else text += delta
-          request.emit({ type: 'assistant-delta', id: `${prefix}:${ordinal}`, text: delta, ...(reasoning ? { channel: 'reasoning' as const } : {}) })
+          if (reasoning) {
+            releasePendingAntigravityError()
+            thought += delta
+            request.emit({ type: 'assistant-delta', id: `${prefix}:${ordinal}`, text: delta, channel: 'reasoning' as const })
+          } else {
+            if (this.product.id === 'antigravity') {
+              const messageId = typeof update?.messageId === 'string' && update.messageId !== '' ? update.messageId : undefined
+              const detail = parseAntigravityErrorBanner(delta)
+              const freshStep = messageId !== undefined
+                ? ANTIGRAVITY_STEP_MESSAGE_ID.test(messageId) && !seenTextMessageIds.has(messageId) && pendingAntigravityError?.messageId !== messageId
+                : text === '' && pendingAntigravityError === undefined
+              if (detail !== undefined && freshStep) {
+                // Antigravity ACP maps CORTEX_STEP_TYPE_ERROR_MESSAGE into a standalone
+                // "\n⚠ <msg>\n" agent_message_chunk on its own step-<n> messageId and still
+                // settles session/prompt with end_turn. Hold it until either more output arrives
+                // or the prompt finishes so it becomes a DSH error instead of plain assistant text.
+                if (pendingAntigravityError?.messageId !== undefined) seenTextMessageIds.add(pendingAntigravityError.messageId)
+                pendingAntigravityError = { messageId, raw: delta, detail }
+                return
+              }
+              releasePendingAntigravityError()
+              if (messageId !== undefined) seenTextMessageIds.add(messageId)
+            }
+            emitTextDelta(delta)
+          }
         } else if ((kind === 'tool_call' || kind === 'tool_call_update') && typeof update?.toolCallId === 'string') {
           await confirmPromptAccepted()
           const id = `${prefix}:${update.toolCallId}`
@@ -676,8 +732,14 @@ export class AcpManagedProvider implements HarnessProvider {
           }))
           if (typeof response?.stopReason !== 'string' || !stopReasons.has(response.stopReason)) throw new Error('ACP returned an unknown turn stop reason')
           await confirmPromptAccepted()
+          const banner = pendingAntigravityError
+          pendingAntigravityError = undefined
+          if (banner !== undefined && response.stopReason !== 'cancelled') {
+            throw new LlmError(banner.detail, classifyAntigravityErrorBanner(banner.detail))
+          }
           return response.stopReason
         } finally {
+          pendingAntigravityError = undefined
           activePrompt = undefined
           clearTimeout(timer)
           interactions.abort()
@@ -725,6 +787,9 @@ export class AcpManagedProvider implements HarnessProvider {
       try {
         // An abort can race the state write started by a native notification.
         await promptAccepted
+        // Commit any already-streamed assistant text or reasoning before the
+        // turn aborts or fails so DSH persists it instead of dropping live output.
+        flush('final')
       } finally {
         for (const queued of pendingSteers) queued.reject(new Error('ACP ended before the interjection could be sent'))
         request.signal.removeEventListener('abort', cancel)

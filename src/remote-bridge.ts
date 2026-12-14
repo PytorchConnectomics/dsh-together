@@ -2,7 +2,7 @@ import { appearanceSchema, type AppearanceSettings } from './appearance.ts'
 import { harnessAvailable, modelAvailable, parseModelAvailability, type ModelAvailability, type SelectionAvailability } from './selection-availability.ts'
 import { isHarness } from './harness-ids.ts'
 import type { HarnessId } from './contracts.ts'
-import { parseStoredRuntimePaths, type RuntimePaths } from './runtime-paths.ts'
+import { claudeRuntimeSchema, type ClaudeRuntime, parseStoredRuntimePaths, type RuntimePaths } from './runtime-paths.ts'
 /**
  * Persisted Harness selection, prompt additions, and tool-sharing settings.
  * Legacy remote-workspace fields and explicit MCP launch helpers remain
@@ -68,6 +68,8 @@ export interface RemoteBridgeSettings extends SystemPromptSettings, SelectionAva
   readonly appearance?: AppearanceSettings
   /** Local executable overrides loaded at Host startup. */
   readonly runtimePaths?: RuntimePaths
+  /** Claude Code executable selected for new SDK connections. */
+  readonly claudeRuntime?: ClaudeRuntime
   /** Reusable cross-Harness member roles; absent means no configured members. */
   readonly team?: TeamSettings
   /** How DSH's own sessions operate remote workspaces. */
@@ -142,6 +144,12 @@ export function remoteBridgeSettingsPath(dshHome?: string): string {
   return join(root, 'federated-harness', 'settings.json')
 }
 
+/** @returns The local Claude selection, defaulting only for settings without this field. */
+export function readSavedClaudeRuntime(): ClaudeRuntime {
+  const value = readRawDocument(remoteBridgeSettingsPath()).claudeRuntime
+  return value === undefined ? { source: 'sdk' } : claudeRuntimeSchema.parse(value)
+}
+
 /** Read only path overrides for boot, without decoding unrelated settings. */
 export function readSavedRuntimePaths(path: string = remoteBridgeSettingsPath()): RuntimePaths {
   let raw: Record<string, unknown>
@@ -164,6 +172,7 @@ export function readRemoteBridgeSettings(path: string = remoteBridgeSettingsPath
     return { ...DEFAULT_REMOTE_BRIDGE_SETTINGS }
   }
   if (parsed === null || typeof parsed !== 'object') return { ...DEFAULT_REMOTE_BRIDGE_SETTINGS }
+  const claudeRuntime = claudeRuntimeSchema.safeParse('claudeRuntime' in parsed ? parsed.claudeRuntime : undefined)
   const runtimePaths = parseStoredRuntimePaths((parsed as { runtimePaths?: unknown }).runtimePaths)
   const appearance = appearanceSchema.safeParse((parsed as { appearance?: unknown }).appearance)
   const mode = (parsed as { dshRemoteMode?: unknown }).dshRemoteMode
@@ -187,6 +196,7 @@ export function readRemoteBridgeSettings(path: string = remoteBridgeSettingsPath
   const parsedLastPickerTab = rawLastPickerTab === 'favorites' || rawLastPickerTab === 'harness' ? rawLastPickerTab : undefined
   return {
     ...(appearance.success ? { appearance: appearance.data } : {}),
+    ...(claudeRuntime.success ? { claudeRuntime: claudeRuntime.data } : {}),
     ...(Object.keys(runtimePaths).length === 0 ? {} : { runtimePaths }),
     dshRemoteMode: mode === 'mcp' ? 'mcp' : 'native',
     ...((parsed as { team?: unknown }).team === undefined ? {} : {

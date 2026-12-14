@@ -30,6 +30,7 @@ import { Mark } from './Mark.tsx'
 import { HarnessModelMark } from './HarnessModelMark.tsx'
 import type { NativeQuota } from '../native-quota.ts'
 import type { SubscribeNativeCatalog } from './model-catalog-events.ts'
+import { isCcSwitchReady, openCcSwitchModal, watchCcSwitchReady } from './model-catalog-events.ts'
 import { resolveAppearance, resolveHarnessOrder, resolveModelOrder } from '../appearance.ts'
 import { HarnessQuota, type HarnessQuotaLoader } from './HarnessQuota.tsx'
 import { modelInsightFitsBeside, useModelInsightPreview } from './ModelInsightCard.tsx'
@@ -146,7 +147,7 @@ function matchesPickerModel(model: PickerModel, id: string | undefined, provider
 }
 
 interface CatalogState {
-  readonly status: 'loading' | 'ready' | 'error'
+  readonly status: 'loading' | 'ready' | 'error' | 'invalidated'
   readonly models: readonly HarnessModelInfo[]
   readonly error?: string
 }
@@ -316,13 +317,33 @@ export function HarnessSelector(
   const [spinHold, setSpinHold] = useState(false)
   const spinTimerRef = useRef<number | undefined>(undefined)
   const [busy, setBusy] = useState(false)
+  const [ccSwitchReady, setCcSwitchReady] = useState(() => isCcSwitchReady(typeof window === 'undefined' ? undefined : window))
   const [error, setError] = useState<string | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => directory.store.subscribe(() => setDirectoryState(directory.store.getSnapshot())), [directory])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    setCcSwitchReady(isCcSwitchReady(window))
+    return watchCcSwitchReady(window, setCcSwitchReady)
+  }, [])
+  useEffect(() => {
+    if (typeof window === 'undefined' || refreshDshModels === undefined) return
+    const onSwitch = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === 'dsh') {
+        void refreshDshModels().then(groups => {
+          setDshRefresh({ base: directory.store.getSnapshot().groups, groups })
+        }).catch(() => undefined)
+      }
+    }
+    window.addEventListener('dsh:cc-switch:changed', onSwitch)
+    return () => { window.removeEventListener('dsh:cc-switch:changed', onSwitch) }
+  }, [directory, refreshDshModels])
   useEffect(() => subscribeNativeCatalog?.(({ harness, result }) => {
-    setCatalogs(current => ({ ...current, [harness]: { status: 'ready', models: result.models ?? [] } }))
+    if (result === null) setQuota(current => current?.harness === harness ? undefined : current)
+    setCatalogs(current => ({ ...current, [harness]: result === null
+      ? { status: 'invalidated', models: [] } : { status: 'ready', models: result.models ?? [] } }))
   }), [subscribeNativeCatalog])
 
   const effectiveEfforts = useMemo<Readonly<Record<string, string>>>(() => ({
@@ -551,7 +572,7 @@ export function HarnessSelector(
   }, [open, activeHarness, viewingFavorites, preferencesReady])
 
   useEffect(() => {
-    if (!open || !preferencesReady || !showQuota || viewingFavorites || activeHarness === 'dsh' || loadQuota === undefined) return
+    if (catalog?.status === 'invalidated' || !open || !preferencesReady || !showQuota || viewingFavorites || activeHarness === 'dsh' || loadQuota === undefined) return
     let current = true
     let timer: number | undefined
     let attempts = 0
@@ -1132,6 +1153,36 @@ export function HarnessSelector(
               {activeQuota?.status === 'ready'
                 ? <HarnessQuota key={activeHarness} quota={activeQuota} style={quotaStyle} t={t}
                     onOpen={refreshOnQuotaHover ? handleQuotaHoverOpen : undefined} /> : null}
+              {!ccSwitchReady ? null : (
+                <Tooltip label={t('menu.ccSwitch')} side="top" portal>
+                  <button
+                    type="button"
+                    className={css.refresh}
+                    aria-label={t('menu.ccSwitch')}
+                    disabled={busy}
+                    onClick={() => {
+                      insight.clear()
+                      setOpen(false)
+                      openCcSwitchModal(typeof window === 'undefined' ? undefined : window, viewingFavorites ? selected.harness : activeHarness)
+                    }}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+                      <path d="M12.6 2.6 11.4 9.5" />
+                      <path d="M7.6 3.5 10.6 9.8" />
+                      <path d="M18.3 5.2 13.7 10.5" />
+                      <path d="M21.4 10.2 14.4 12.1" />
+                      <path d="M21.3 15.2 14.4 13.6" />
+                      <path d="M18.5 19.6 13.5 14.9" />
+                      <path d="M13.5 21.4 12.2 15.2" />
+                      <path d="M9.1 21.3 10.2 15.1" />
+                      <path d="M5.2 18.8 9.2 14.3" />
+                      <path d="M2.8 14.6 8.9 12.9" />
+                      <path d="M2.9 9.7 9.1 10.9" />
+                      <path d="M5.1 6.1 9.6 9.9" />
+                    </svg>
+                  </button>
+                </Tooltip>
+              )}
               <Tooltip label={quotaHint === undefined ? refreshLabel : `${refreshLabel} · ${quotaHint}`} side="top" portal>
                 <button
                   type="button"

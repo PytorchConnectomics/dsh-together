@@ -1,6 +1,6 @@
 import { isCliHarness } from '../cli-install-contract.ts'
 import { CliInstallControl } from './CliInstallControl.tsx'
-import { RuntimeComponentSection, RuntimePathEntry, runtimePathNeedsAttention } from './RuntimeComponentSection.tsx'
+import { ClaudeRuntimeControl, RuntimeComponentSection, RuntimePathEntry, runtimePathNeedsAttention } from './RuntimeComponentSection.tsx'
 import { EXTERNAL_HARNESS_IDS, isAcpHarness, isRuntimePathHarness } from '../harness-ids.ts'
 /** Per-Harness enablement, native model defaults, and new-conversation memory. */
 import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from 'react'
@@ -38,6 +38,7 @@ interface Props extends PropsLocale<'federatedHarness'> {
 
 
 interface ModelState {
+  readonly invalidated?: boolean
   readonly models: readonly HarnessModelInfo[]
   readonly loading: boolean
   readonly failed: boolean
@@ -201,7 +202,9 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
     next => model.save({ appearance: { harnessOrder: next } }))
 
   useEffect(() => subscribeNativeCatalog?.(({ harness, result }) => {
-    setCatalogs(current => ({ ...current, [harness]: {
+    setCatalogs(current => ({ ...current, [harness]: result === null ? {
+      models: [], loading: false, failed: false, invalidated: true,
+    } : {
       models: result.models ?? [], loading: false, failed: false, source: result.source,
     } }))
   }), [subscribeNativeCatalog])
@@ -246,6 +249,14 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
     for (const id of EXTERNAL_HARNESS_IDS) void load(id, false, controller.signal)
     return () => { controller.abort() }
   }, [load])
+
+  const claudeKey = JSON.stringify(settings.claudeRuntime)
+  const lastClaudeKey = useRef(claudeKey)
+  useEffect(() => {
+    if (lifetime === undefined || lifetime.aborted || lastClaudeKey.current === claudeKey) return
+    lastClaudeKey.current = claudeKey
+    void load('claude', false, lifetime)
+  }, [claudeKey, lifetime, load])
 
   const loadDshCatalog = async () => {
     setDshCatalog(current => ({ models: current?.models ?? [], loading: true, failed: false }))
@@ -322,7 +333,7 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                     : current === undefined ? t('manage.runtime') : t(`manage.current.${current}`)}</span>
                 </span>
               </button>
-              {showQuota && model.error !== 'load' && applied?.registered === true && facts?.status !== 'unavailable' ? (
+              {showQuota && !catalog?.invalidated && model.error !== 'load' && applied?.registered === true && facts?.status !== 'unavailable' ? (
                 <ManageQuota id={id} active={active} catalog={catalog}
                   loadModels={loadModels} loadQuota={loadQuota} style={quotaStyle} t={t} />
               ) : null}
@@ -335,7 +346,14 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                 nativePermissions={isAcpHarness(id)}
                 checkDisabled={applied?.profileEnabled === false || lifetime === undefined || inspection?.loading === true || catalog?.loading === true}
                 onCheck={() => { if (lifetime !== undefined) void load(id, true, lifetime) }}>
-                {isCliHarness(id) && applied?.cliInstallEnabled === true && settings.runtimePaths?.[id] === undefined
+                {id === 'claude' && applied?.runtimePathEditable === true
+                  && (isLocalRuntimeEditorHost(window.location.hostname) || isDesktopRuntimeEditor(window.location)) ? (
+                  <ClaudeRuntimeControl key={claudeKey} t={t} saved={settings.claudeRuntime} canInstall={applied.cliInstallEnabled === true}
+                    disabled={disabled || inspection?.loading === true || catalog?.loading === true} failed={model.error === 'save'}
+                    save={claudeRuntime => model.save({ claudeRuntime })} />
+                ) : null}
+                {isCliHarness(id) && applied?.cliInstallEnabled === true
+                  && (id === 'claude' ? settings.claudeRuntime?.source === 'managed' : settings.runtimePaths?.[id] === undefined)
                   && (isLocalRuntimeEditorHost(window.location.hostname) || isDesktopRuntimeEditor(window.location)) ? (
                   <CliInstallControl id={id} t={t}
                     disabled={disabled || lifetime === undefined || inspection?.loading === true || catalog?.loading === true}

@@ -138,12 +138,12 @@ export class FederatedHarnessCatalogService extends TypertRemoteService {
     const listModels = provider.listModels?.bind(provider)
     if (listModels === undefined) return { ok: true, models: [...(provider.info.models ?? [])], source: 'profile' }
     try {
-      const entry = await this.catalog.models(
+      const entry = await this.runtime.withAccount(harness, () => this.catalog.models(
         harness,
         listModels,
         provider.info.models,
         { refresh },
-      )
+      ))
       return {
         ok: true,
         models: entry.models,

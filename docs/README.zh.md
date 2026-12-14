@@ -71,7 +71,7 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **DeepSeek Harness** | `dsh` | 宿主内置循环 | 无需额外安装 | DSH 宿主内置 | DSH 模型供应商与 Profile 设置 |
 | **Codex** | `codex` | App Server (`stdio` / IPC) | 官方 `codex` CLI（或启用内置包） | `codex app-server` | `~/.codex` 登录态、MCP 与配置 |
-| **Claude Code** | `claude` | 官方 Agent SDK（插件已内置） | 完成 Claude Code 登录或网关配置 | 内置 `@anthropic-ai/claude-agent-sdk` | `~/.claude` 凭据、Hooks、Skills、MCP |
+| **Claude Code** | `claude` | 官方 Agent SDK（插件已内置） | 完成 Claude Code 登录或网关配置 | SDK 配套版、系统 CLI、Together 托管版或指定路径 | `~/.claude` 凭据、Hooks、Skills、MCP |
 | **ZCode** | `zcode` | 桌面端内置 App Server (`stdio`) | **ZCode 桌面应用**（无独立 CLI） | 自动定位应用内 `zcode.cjs` | `~/.zcode` 登录态、个人供应商与套餐 |
 | **GitHub Copilot** | `copilot` | ACP (`stdio`) | GitHub Copilot 官方 CLI | `copilot --acp --stdio` | Copilot CLI 登录态与本地配置 |
 | **OpenCode** | `opencode` | ACP (`stdio`) | OpenCode 官方 CLI | `opencode acp` | OpenCode CLI 供应商与登录配置 |
@@ -99,6 +99,9 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 
 #### Claude Code (`claude`)
 - 插件已内置 `@anthropic-ai/claude-agent-sdk`，无需额外开启 ACP 模式；只要本机已完成 Claude Code 登录或在 `~/.claude/settings.json` 配置好环境变量即可直接使用。
+- **选择核心**：在本机「设置 → 智能体引擎 → 常规 → Claude Code → 运行组件」选择来源。默认使用 **SDK 配套版**，旧设置无需迁移。**系统 CLI** 只查找宿主 `PATH` 中的 `claude`。**手动指定路径** 需要保存可执行文件的绝对路径（Windows 使用 `.exe`）。点击「检测并刷新」查看外部 CLI 版本及模型列表。SDK 版本与核心版本分开显示。
+- **独立安装或升级**：选择 **Together 托管版**，点击「查询官方版本」并确认。插件从官方 npm 渠道下载独立副本，验证 SHA-512、版本和 SDK 初始化握手后才启用，失败时保留原托管副本。首次安装成功前此模式不可用。宿主设置 `cliInstallTimeoutMs: false` 时只能使用已有副本。
+- **生效时机**：切换或升级无需重启 DSH，新连接使用所选核心；正在执行的轮次和待续接的后台任务保留原连接。找不到所选文件时不会自动改用其他来源。若外部版本不兼容，请切回 SDK 配套版。切换 CLI 不切换账号。
 - 每个 DSH 会话维护一条串行长连接（`persistSession: true`），完整支持原生 `AskUserQuestion` 交互问答、子代理与后台监控任务。
 - **第三方兼容网关模型映射**：部分第三方 Anthropic 兼容网关仅接受严格的 `user` / `assistant` 消息角色，不支持 Opus 4.7+ 引入的新控制消息形态。此时可通过 `claude.modelOverrides` 将档位映射到网关实际模型 ID，使 SDK 自动适配兼容请求格式。
 
