@@ -18,6 +18,25 @@ it('looks up mounted namespaces on demand and respects unavailable management', 
   await expect(listExtensions(() => undefined)).rejects.toThrow('remote.pluginManager')
 })
 
+it('supports both DSH 0.3.0+ options-taking listBundles and DSH 0.2.2 zero-arg listBundles', async () => {
+  const v3ListBundles = vi.fn(async (...args: unknown[]) => {
+    if (args.length !== 1) throw new Error(`client api: pluginManager/listBundles expected 1 argument(s), got ${String(args.length)}`)
+    return { ok: true as const, value: [bundle] }
+  })
+  await expect(listExtensions(key => key === 'remote.pluginManager' ? { listBundles: v3ListBundles } : undefined))
+    .resolves.toMatchObject({ bundles: [bundle] })
+  expect(v3ListBundles).toHaveBeenCalledTimes(1)
+  expect(v3ListBundles).toHaveBeenCalledWith({})
+
+  const v2ListBundles = vi.fn(async (...args: unknown[]) => {
+    if (args.length !== 0) throw new Error(`client api: pluginManager/listBundles expected 0 argument(s), got ${String(args.length)}`)
+    return { ok: true as const, value: [bundle] }
+  })
+  await expect(listExtensions(key => key === 'remote.pluginManager' ? { listBundles: v2ListBundles } : undefined))
+    .resolves.toMatchObject({ bundles: [bundle] })
+  expect(v2ListBundles.mock.calls).toEqual([[{}], []])
+})
+
 it('retains transport and application errors', async () => {
   await expect(listExtensions(() => ({ list: async () => ({ ok: false, error: { message: 'denied' } }) }))).rejects.toThrow('denied')
   const manager = { listBundles, setBundleEnabled: () => ok({ application: 'failed', error: { code: 'locked' } }) }

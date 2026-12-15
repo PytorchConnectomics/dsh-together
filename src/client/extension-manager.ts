@@ -16,7 +16,7 @@ interface Version { version: string; bundle: boolean; prerelease: boolean; incom
 type VersionList = { status: 'refused'; reason: string } | { status: 'listed'; registry: string | null; installed: string; versions: Version[] }
 interface UpdateReply { from?: string; to?: string; step?: string; result: Change; restore?: Change }
 interface Manager {
-  listBundles(): Reply<Bundle[]>
+  listBundles(options?: { readonly names?: readonly string[] }): Reply<Bundle[]>
   setBundleEnabled?(name: string, enabled: boolean): Reply<Change>
   inspect?(spec: string, options: object, signal: AbortSignal): Reply<{ status: string; reason?: string; registry?: string | null; kind?: string; name?: string; version?: string; bundle?: boolean; description?: string }>
   installBundle?(spec: string, options: { registry?: string; enabled: boolean; requestId: string; expected: { name: string; version: string } }): Reply<Change>
@@ -34,13 +34,25 @@ async function unwrap<T>(answer: Reply<T>) {
   return result.value
 }
 
+/** Call `pluginManager.listBundles` across DSH 0.2.2 (0 args) and 0.3.0+ (1 optional options arg). */
+async function callListBundles(manager: Manager): Promise<Bundle[]> {
+  try {
+    return await unwrap(manager.listBundles({}))
+  } catch (error) {
+    if (error instanceof Error && /expected 0 argument/u.test(error.message)) {
+      return await unwrap(manager.listBundles())
+    }
+    throw error
+  }
+}
+
 /** Read optional namespaces without making plugin management a startup dependency. */
 export async function listExtensions(get: (key: string) => unknown) {
   const inventory = get('remote.pluginInventory') as Inventory | undefined
   if (inventory && !(await unwrap(inventory.list())).managementAvailable) throw new Error('management-unavailable')
   const manager = get('remote.pluginManager') as Manager | undefined
   if (!manager?.listBundles) throw new Error('remote.pluginManager')
-  return { manager, bundles: await unwrap(manager.listBundles()) }
+  return { manager, bundles: await callListBundles(manager) }
 }
 
 /** Prefer scoped releases. Unscoped registry packages belong to other publishers. */

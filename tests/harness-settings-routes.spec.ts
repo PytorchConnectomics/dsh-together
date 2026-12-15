@@ -103,14 +103,14 @@ describe('Harness settings routes', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  async function call(path: string, method: string, body?: unknown, source?: Pick<RouteRequest, 'headers' | 'socket'>) {
+  async function call(path: string, method: string, body?: unknown, source?: Pick<RouteRequest, 'headers' | 'socket'>, peer?: unknown) {
     const route = host.routes.get(path)
     if (route === undefined) throw new Error(`route missing: ${path}`)
     let status = 0
     let text = ''
     await route.handler(request(method, body, source), {
       writeHead(value) { status = value }, end(value) { text = value ?? '' },
-    })
+    }, peer)
     return { status, body: JSON.parse(text) }
   }
 
@@ -132,6 +132,29 @@ describe('Harness settings routes', () => {
     expect(await call(PLUGIN_UPDATE_ROUTE, 'GET', undefined, local)).toEqual({ status: 200, body: { tag: 'v1.2.3' } })
     expect(checkPluginUpdate).toHaveBeenCalledTimes(1)
     expect(cliInstall).not.toHaveBeenCalled()
+  })
+
+  it('accepts DSH 0.3.0+ webServer-admitted peers even when connection.admit throws without inject', async () => {
+    const admit = vi.fn(() => { throw new Error('cannot get property "connection.authentication" without inject') })
+    ctx.provide('connection', { admit })
+    const livePeer = { signal: new AbortController().signal }
+    const aborted = new AbortController()
+    aborted.abort()
+
+    expect((await call(PLUGIN_UPDATE_ROUTE, 'GET', undefined, localBrowser)).status).toBe(403)
+    expect((await call(PLUGIN_UPDATE_ROUTE, 'GET', undefined, localBrowser, { signal: aborted.signal })).status).toBe(403)
+    expect(await call(PLUGIN_UPDATE_ROUTE, 'GET', undefined, localBrowser, livePeer)).toEqual({ status: 200, body: { tag: 'v1.2.3' } })
+
+    const desktopHeaders = { host: '127.0.0.1:1234', 'content-type': 'application/json', [DESKTOP_RUNTIME_PATH_HEADER]: '1' }
+    const desktop = { headers: desktopHeaders, socket: { remoteAddress: '127.0.0.1' } }
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { action: 'plan', harness: 'codex' }, desktop)).status).toBe(403)
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { action: 'plan', harness: 'codex' }, desktop, livePeer)).status).toBe(200)
+
+    const core = join(root, 'zcode-peer.cjs')
+    await writeFile(core, '')
+    expect((await call(BRIDGE_SETTINGS_ROUTE, 'POST', { runtimePaths: { zcode: core } }, desktop)).status).toBe(403)
+    expect((await call(BRIDGE_SETTINGS_ROUTE, 'POST', { runtimePaths: { zcode: core } }, desktop, livePeer)).status).toBe(200)
+    expect(admit).toHaveBeenCalled()
   })
 
   it('returns a retryable failure without exposing the upstream error', async () => {

@@ -131,7 +131,7 @@ export interface ControlRouteHost {
   register(route: {
     readonly kind: 'exact'
     readonly path: string
-    readonly handler: (request: RouteRequest, response: RouteResponse) => Promise<void> | void
+    readonly handler: (request: RouteRequest, response: RouteResponse, peer?: unknown) => Promise<void> | void
   }): () => void
 }
 
@@ -147,14 +147,30 @@ interface ControlRouteOptions {
   readonly listPromptSections?: () => Promise<DshPromptCatalog>
 }
 
-function admittedBrowser(ctx: Context, request: RouteRequest): boolean {
+function isAdmittedPeer(peer: unknown): boolean {
+  if (typeof peer !== 'object' || peer === null) return false
+  const signal = (peer as { readonly signal?: unknown }).signal
+  if (typeof signal === 'object' && signal !== null && (signal as { readonly aborted?: unknown }).aborted === true) {
+    return false
+  }
+  return true
+}
+
+function admittedBrowser(ctx: Context, request: RouteRequest, peer?: unknown): boolean {
+  // DSH 0.3.0+ authorizes routes in webServer and passes the admitted Peer as the third handler argument;
+  // invoking connection.admit() from a context that only injects `webServer` throws on 0.3.0+.
+  if (isAdmittedPeer(peer)) return true
   const connection: { admit?(request: { headers: IncomingHttpHeaders }): { peer: object } | { rejection: number } } | undefined = ctx.get('connection')
-  const admission = connection?.admit?.({ headers: request.headers ?? {} })
-  return admission !== undefined && 'peer' in admission
+  try {
+    const admission = connection?.admit?.({ headers: request.headers ?? {} })
+    return admission !== undefined && 'peer' in admission
+  } catch {
+    return false
+  }
 }
 
 /** Runtime paths determine which code the Host launches later. */
-function isLocalRuntimePathWrite(ctx: Context, request: RouteRequest): boolean {
+function isLocalRuntimePathWrite(ctx: Context, request: RouteRequest, peer?: unknown): boolean {
   const address = request.socket?.remoteAddress
   if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') return false
   const { host, origin, 'content-type': contentType, 'sec-fetch-site': fetchSite } = request.headers ?? {}
@@ -165,7 +181,7 @@ function isLocalRuntimePathWrite(ctx: Context, request: RouteRequest): boolean {
     const url = URL.parse(`http://${host}`)
     if (url === null || url.host !== host || !isLocalRuntimeEditorHost(url.hostname)) return false
     // Desktop's authenticated proxy strips Origin and Sec-Fetch-Site.
-    return admittedBrowser(ctx, request)
+    return admittedBrowser(ctx, request, peer)
   }
   const url = typeof origin === 'string' ? URL.parse(origin) : null
   return url !== null && (url.protocol === 'http:' || url.protocol === 'https:')
@@ -325,9 +341,9 @@ export function registerControlRoutes(
   const checkPluginUpdate = options?.checkPluginUpdate
   if (checkPluginUpdate !== undefined) disposers.push(webServer.register({
     kind: 'exact', path: PLUGIN_UPDATE_ROUTE,
-    handler: async (request, response) => {
+    handler: async (request, response, peer) => {
       if (request.method !== 'GET') { json(response, 405, { error: 'method not allowed' }); return }
-      if (!admittedBrowser(ctx, request)) { json(response, 403, { error: 'Authenticated browser required' }); return }
+      if (!admittedBrowser(ctx, request, peer)) { json(response, 403, { error: 'Authenticated browser required' }); return }
       try { json(response, 200, await checkPluginUpdate()) }
       catch (error) {
         ctx.logger.debug('federated-harness: plugin release check failed: %s', error)
@@ -338,10 +354,10 @@ export function registerControlRoutes(
   const cliInstaller = options?.cliInstaller
   if (cliInstaller !== undefined) disposers.push(webServer.register({
     kind: 'exact', path: CLI_INSTALL_ROUTE,
-    handler: async (request, response) => {
+    handler: async (request, response, peer) => {
       if (request.method !== 'POST') { json(response, 405, { error: 'method not allowed' }); return }
-      if (!isLocalRuntimePathWrite(ctx, request)
-        || (request.headers?.origin !== undefined && !admittedBrowser(ctx, request))) {
+      if (!isLocalRuntimePathWrite(ctx, request, peer)
+        || (request.headers?.origin !== undefined && !admittedBrowser(ctx, request, peer))) {
         json(response, 403, { error: 'CLI installation requires authenticated local Host settings' })
         return
       }
@@ -439,7 +455,7 @@ export function registerControlRoutes(
   disposers.push(webServer.register({
     kind: 'exact',
     path: BRIDGE_SETTINGS_ROUTE,
-    handler: async (request, response) => {
+    handler: async (request, response, peer) => {
       const acceptLanguage = request.headers?.['accept-language']
       if (typeof acceptLanguage === 'string') reviewer.observeLocale(acceptLanguage)
       const method = request.method ?? 'GET'
@@ -486,7 +502,7 @@ export function registerControlRoutes(
           json(response, 400, { error: 'modelEfforts must be an object' })
           return
         }
-        if ((body.runtimePaths !== undefined || body.claudeRuntime !== undefined) && !isLocalRuntimePathWrite(ctx, request)) {
+        if ((body.runtimePaths !== undefined || body.claudeRuntime !== undefined) && !isLocalRuntimePathWrite(ctx, request, peer)) {
           json(response, 403, { error: 'Runtime paths must be edited in the local Host settings page' })
           return
         }
