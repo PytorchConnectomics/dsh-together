@@ -40,8 +40,6 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 
 ## 📢 News
 
-> Major releases and user-facing milestones for DSH Together, written in plain language (routine tweaks and minor fixes are omitted).
-
 <table>
   <tr>
     <td width="64%" valign="top">

@@ -40,8 +40,6 @@
 
 ## 📢 最新动态
 
-> 这里以非技术方式记录 DSH Together 的重要新功能与版本里程碑（日常小改与细节修补不在此列出）。
-
 <table>
   <tr>
     <td width="64%" valign="top">
