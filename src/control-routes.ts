@@ -61,24 +61,40 @@ function mcpServerOf(name: string): string | undefined {
   return separator > 0 ? rest.slice(0, separator) : undefined
 }
 
+interface ToolCatalogEntryLike {
+  readonly name: string
+  readonly description?: string
+}
+
+interface ToolCatalogRegistryLike {
+  schemas?(scope?: unknown): readonly ToolCatalogEntryLike[]
+  getAll?(scope?: unknown): readonly ToolCatalogEntryLike[]
+}
+
+function listRegistryTools(registry: ToolCatalogRegistryLike, scope?: unknown): readonly ToolCatalogEntryLike[] {
+  if (typeof registry.schemas === 'function') return scope === undefined ? registry.schemas() : registry.schemas(scope)
+  if (typeof registry.getAll === 'function') return scope === undefined ? registry.getAll() : registry.getAll(scope)
+  throw new Error('DSH tool registry unavailable')
+}
+
 interface PresetToolScopes {
   list(): Promise<readonly { id: string; broken?: string }[]>
-  acquireScope(id: string): Promise<AsyncDisposable & { key: NonNullable<Parameters<Context['tools']['schemas']>[0]> }>
+  acquireScope(id: string): Promise<AsyncDisposable & { key: unknown }>
 }
 
 /** Settings candidates include tools registered by usable presets, even without a live Agent. */
 async function settingsToolCatalog(ctx: Context): Promise<{ name: string; description: string }[]> {
-  const registry = ctx.get('tools')
+  const registry = ctx.get('tools') as ToolCatalogRegistryLike | undefined
   if (registry === undefined) throw new Error('DSH tool registry unavailable')
-  const entries = new Map(registry.schemas().map(({ name, description }) => [name, { name, description }]))
+  const entries = new Map(listRegistryTools(registry).map(({ name, description }) => [name, { name, description: description ?? '' }]))
   const presets = ctx.get('agentPresets') as PresetToolScopes | undefined
   if (typeof presets?.acquireScope !== 'function') return [...entries.values()]
   for (const preset of await presets.list()) {
     if (preset.broken !== undefined) continue
     try {
       await using scope = await presets.acquireScope(preset.id)
-      for (const { name, description } of registry.schemas(scope.key)) {
-        if (!entries.has(name)) entries.set(name, { name, description })
+      for (const { name, description } of listRegistryTools(registry, scope.key)) {
+        if (!entries.has(name)) entries.set(name, { name, description: description ?? '' })
       }
     } catch (error) {
       ctx.logger.debug('federated-harness: cannot read tool catalog for preset %s: %s', preset.id, error)

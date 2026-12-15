@@ -22,6 +22,7 @@ import { createModelMenuOptionsHost } from './ModelMenuOptions.tsx'
 import { createNativeCatalogEvents, watchAccountChanges } from './model-catalog-events.ts'
 import { isExternalHarness } from '../harness-ids.ts'
 import { HarnessSettingsPage } from './HarnessSettingsPage.tsx'
+import type { DshModelCatalog } from './TeamMembersPanel.tsx'
 import { registeredToolIds } from './toolDisplay.ts'
 import { FederatedHandoffCard, FederatedToolCard } from './FederatedToolCards.tsx'
 import { InstructionTraceRows } from './InstructionTraceRows.tsx'
@@ -62,6 +63,37 @@ export const inject = ['slots', 'locale', 'sessions', 'uiConversation', 'remote'
 type RemoteAnswer<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: { readonly message: string } }
+
+interface DshModelsRemote {
+  catalog?(): Promise<RemoteAnswer<DshModelCatalog>>
+}
+
+interface DshSessionCatalogRemote {
+  modelCatalog?(): Promise<RemoteAnswer<DshModelCatalog>>
+}
+
+/**
+ * Read the Host DSH model catalog across DSH 0.2.x (`remote.session.modelCatalog`)
+ * and DSH 0.3+ (`remote.models.catalog`) without making `remote.models` a required inject.
+ */
+export async function fetchDshModelCatalog(scope: {
+  readonly get?: (name: string) => unknown
+  readonly remote?: { readonly models?: unknown; readonly session?: unknown }
+}): Promise<DshModelCatalog> {
+  const models = (scope.get?.('remote.models') ?? scope.remote?.models) as DshModelsRemote | undefined
+  if (typeof models?.catalog === 'function') {
+    const result = await models.catalog()
+    if (!result.ok) throw new Error(result.error.message)
+    return result.value
+  }
+  const session = (scope.get?.('remote.session') ?? scope.remote?.session) as DshSessionCatalogRemote | undefined
+  if (typeof session?.modelCatalog === 'function') {
+    const result = await session.modelCatalog()
+    if (!result.ok) throw new Error(result.error.message)
+    return result.value
+  }
+  throw new Error('federated-harness: DSH model catalog Remote is unavailable')
+}
 
 interface RemoteModelsHandle {
   nativeQuota(harness: string): Promise<RemoteAnswer<NativeQuota>>
@@ -184,11 +216,7 @@ export function apply(ctx: ClientContext): void {
           subscribeNativeCatalog: nativeCatalogEvents.subscribe,
           loadQuota,
           peekModels: (harness: string) => modelCache.get(harness),
-          refreshDshModels: async () => {
-            const result = await scope.remote.session.modelCatalog()
-            if (!result.ok) throw new Error(result.error.message)
-            return result.value.groups
-          },
+          refreshDshModels: async () => (await fetchDshModelCatalog(scope as unknown as Parameters<typeof fetchDshModelCatalog>[0])).groups,
           // Per-model effort memory: read from the remote-bridge settings
           // API (the runtime records it; the client must not import the
           // Node-side settings reader, which pulls node:fs into the bundle).
@@ -354,17 +382,13 @@ export function apply(ctx: ClientContext): void {
       const reset = scope.on('connection/reset', listener)
       return () => { unsubscribe(); reset() }
     }
-    scope.slots.inject('settings.section', () => scope.slots.register({
+    scope.slots.inject('settings.section' as never, () => scope.slots.register({
       name: 'settings.section',
       id: 'federated-harness',
       order: 30,
       label: () => t('perm.nav'),
       locale: NS,
-      inject: () => ({ loadModels, loadQuota, loadRuntime, subscribeReviewCatalog, subscribeNativeCatalog: nativeCatalogEvents.subscribe, loadDshModels: async () => {
-        const result = await scope.remote.session.modelCatalog()
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      } }),
-    }, HarnessSettingsPage))
+      inject: () => ({ loadModels, loadQuota, loadRuntime, subscribeReviewCatalog, subscribeNativeCatalog: nativeCatalogEvents.subscribe, loadDshModels: () => fetchDshModelCatalog(scope as unknown as Parameters<typeof fetchDshModelCatalog>[0]) }),
+    } as never, HarnessSettingsPage as never))
   })
 }

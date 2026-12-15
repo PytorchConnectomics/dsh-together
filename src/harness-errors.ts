@@ -66,6 +66,26 @@ export function federatedFailureCode(error: unknown): FederatedFailureCode {
   return visit(error) ?? 'FEDERATED_HARNESS_FAILED'
 }
 
+const llmErrorFromFailure = (LlmError as unknown as {
+  fromFailure?: (failure: { readonly message: string; readonly code: string }, options?: ErrorOptions) => LlmError
+}).fromFailure
+
+/**
+ * Construct an {@link LlmError} with a custom failure code across DSH 0.2.x and 0.3.x.
+ * DSH 0.3+ restricts `new LlmError()` to built-in codes and routes custom codes via `LlmError.fromFailure()`.
+ * @param message - Non-empty human-readable failure summary.
+ * @param code - Stable machine failure code.
+ * @param options - Optional underlying cause.
+ * @returns An {@link LlmError} carrying the message and code.
+ */
+export function createLlmError(message: string, code: string, options?: ErrorOptions): LlmError {
+  if (typeof llmErrorFromFailure === 'function') {
+    return llmErrorFromFailure({ message, code }, options)
+  }
+  const LegacyLlmError = LlmError as unknown as new (message: string, code: string, options?: ErrorOptions) => LlmError
+  return new LegacyLlmError(message, code, options)
+}
+
 /**
  * Retain an owned DSH failure or wrap a native failure with its stable category and cause.
  * @param error - Uncancelled native turn failure.
@@ -76,7 +96,7 @@ export function federatedError(error: unknown): LlmError | HarnessError {
   const primary = error instanceof AggregateError ? error.errors[0] : error
   const message = primary instanceof Error ? primary.message : typeof fields(primary)?.message === 'string'
     ? String(fields(primary)?.message) : 'External Harness failed.'
-  return new LlmError(message || 'External Harness failed.', federatedFailureCode(error), { cause: error })
+  return createLlmError(message || 'External Harness failed.', federatedFailureCode(error), { cause: error })
 }
 
 /**
@@ -86,5 +106,5 @@ export function federatedError(error: unknown): LlmError | HarnessError {
  * @returns Classified terminal error; facts stay in the live cause only.
  */
 export function nativeHarnessError(message: string, facts: unknown): LlmError {
-  return new LlmError(message, federatedFailureCode(facts), { cause: facts })
+  return createLlmError(message, federatedFailureCode(facts), { cause: facts })
 }

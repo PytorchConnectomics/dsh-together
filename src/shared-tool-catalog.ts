@@ -45,9 +45,16 @@ interface SettledToolResult {
   }
 }
 
+interface ToolEntryView {
+  readonly name: string
+  readonly description?: string
+  readonly parameters?: unknown
+}
+
 interface ToolSchemasView {
   resolve?(context: { agent: unknown; modelSelection: NativeToolSelection; signal: AbortSignal }): Promise<ToolAdmission>
-  schemas(scope?: unknown, toolSet?: ToolAdmission): { name: string; description?: string; parameters?: unknown }[]
+  schemas?(scope?: unknown, toolSet?: ToolAdmission): readonly ToolEntryView[]
+  getAll?(scope?: unknown): readonly ToolEntryView[]
   /**
    * Execute a BATCH of calls. The service owns complete batch settlement: one
    * call is still a one-element batch, and the outcome arrives as
@@ -135,19 +142,21 @@ export function isAgentTeamEnabled(
  */
 export function dshToolCatalog(lookup: ServiceLookup, agent?: unknown, toolSet?: ToolAdmission): DshToolCatalogEntry[] {
   const tools = (lookup as unknown as { get(name: string): unknown }).get('tools') as ToolSchemasView | undefined
+  const toEntry = (schema: ToolEntryView): DshToolCatalogEntry => ({
+    name: schema.name,
+    description: schema.description ?? '',
+    parameters: schema.parameters ?? { type: 'object', properties: {} },
+  })
   if (toolSet !== undefined) {
     assertDshToolAdmission(lookup, toolSet)
     if (tools === undefined || typeof tools.schemas !== 'function') throw new Error('the DSH tool catalog is unavailable')
-    return tools.schemas(agent, toolSet).map(schema => ({ name: schema.name, description: schema.description ?? '',
-      parameters: schema.parameters ?? { type: 'object', properties: {} } }))
+    return tools.schemas(agent, toolSet).map(toEntry)
   }
-  if (tools === undefined || typeof tools.schemas !== 'function') return []
+  if (tools === undefined) return []
   try {
-    return tools.schemas(agent).map(schema => ({
-      name: schema.name,
-      description: schema.description ?? '',
-      parameters: schema.parameters ?? { type: 'object', properties: {} },
-    }))
+    if (typeof tools.schemas === 'function') return tools.schemas(agent).map(toEntry)
+    if (typeof tools.getAll === 'function') return tools.getAll(agent).map(toEntry)
+    return []
   } catch {
     return []
   }

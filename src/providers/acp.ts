@@ -1,7 +1,6 @@
 /** Shared ACP turn driver; product launch details are supplied by the Host profile. */
 import { nativeTodos } from '../native-tasks.ts'
-import { LlmError } from '@deepseek-ai/dsh-llm'
-import type { FederatedFailureCode } from '../harness-errors.ts'
+import { createLlmError, type FederatedFailureCode } from '../harness-errors.ts'
 import { Buffer } from 'node:buffer'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -357,7 +356,7 @@ export class AcpManagedProvider implements HarnessProvider {
         if (method === 'session/request_permission') return cancelled
         throw new Error('ACP model discovery does not provide host capabilities')
       })
-      void child.done.then(() => connection?.close(new LlmError('ACP process exited', 'FEDERATED_HARNESS_PROCESS_EXIT')), () => connection?.close(new LlmError('ACP process failed', 'FEDERATED_HARNESS_PROCESS_EXIT')))
+      void child.done.then(() => connection?.close(createLlmError('ACP process exited', 'FEDERATED_HARNESS_PROCESS_EXIT')), () => connection?.close(createLlmError('ACP process failed', 'FEDERATED_HARNESS_PROCESS_EXIT')))
       await initializeAcp(connection, signal, this.product.id === 'cursor')
       if (this.product.id === 'cursor') {
         const quotaSignal = AbortSignal.any([this.catalogLifetime.signal, AbortSignal.timeout(this.config.startupTimeoutMs)])
@@ -450,7 +449,7 @@ export class AcpManagedProvider implements HarnessProvider {
     }
     const active: { child: SubprocessHandle; connection?: AcpConnection } = { child }
     this.active.set(key, active)
-    void child.done.then(() => active.connection?.close(new LlmError('ACP process exited', 'FEDERATED_HARNESS_PROCESS_EXIT')), () => active.connection?.close(new LlmError('ACP process failed', 'FEDERATED_HARNESS_PROCESS_EXIT')))
+    void child.done.then(() => active.connection?.close(createLlmError('ACP process exited', 'FEDERATED_HARNESS_PROCESS_EXIT')), () => active.connection?.close(createLlmError('ACP process failed', 'FEDERATED_HARNESS_PROCESS_EXIT')))
     let sessionId: string | undefined
     let activePrompt: AcpPrompt | undefined
     let promptAccepted: Promise<void> | undefined
@@ -735,7 +734,7 @@ export class AcpManagedProvider implements HarnessProvider {
           const banner = pendingAntigravityError
           pendingAntigravityError = undefined
           if (banner !== undefined && response.stopReason !== 'cancelled') {
-            throw new LlmError(banner.detail, classifyAntigravityErrorBanner(banner.detail))
+            throw createLlmError(banner.detail, classifyAntigravityErrorBanner(banner.detail))
           }
           return response.stopReason
         } finally {

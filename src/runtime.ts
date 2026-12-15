@@ -1,6 +1,6 @@
 import { SharedToolEventMapper, SharedToolReceipts, recordSharedToolResult } from './shared-tool-results.ts'
 import { PersistedNativeTasks } from './native-task-state.ts'
-import { federatedError } from './harness-errors.ts'
+import { createLlmError, federatedError } from './harness-errors.ts'
 import { harnessAvailable, modelAvailable } from './selection-availability.ts'
 import { EXTERNAL_HARNESS_IDS, HARNESS_IDS, isHarness } from './harness-ids.ts'
 import { beginHandoffDelivery } from './handoff-delivery.ts'
@@ -21,7 +21,7 @@ import type { Agent, AssistantStreamFrame, PreStepDecision } from '@deepseek-ai/
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
-import { LlmError, ToolCallId, type UserMessage, type GenerateOptions, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
+import { ToolCallId, type UserMessage, type GenerateOptions, type LlmCallConfig } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-plan-mode'
@@ -607,7 +607,7 @@ export class FederatedHarnessRuntime extends Service {
       // auxiliary request before it reaches a provider; keep the other pre-step
       // listeners and the official compactor's transaction/error handling.
       return (async function* () {
-        throw new LlmError('Together: the selected Harness owns context for this turn', 'TOGETHER_COMPACTION_SKIPPED')
+        throw createLlmError('Together: the selected Harness owns context for this turn', 'TOGETHER_COMPACTION_SKIPPED')
       })()
     }, { global: true, prepend: true })
     ctx.on('session/event', (session, event) => {
@@ -1734,7 +1734,7 @@ export class FederatedHarnessRuntime extends Service {
       await Promise.all(pendingSteers)
       payload.signal.throwIfAborted()
       if (result.status === 'interrupted') {
-        throw new LlmError(`federated-harness: ${provider.info.name} interrupted the turn`, 'FEDERATED_HARNESS_INTERRUPTED')
+        throw createLlmError(`federated-harness: ${provider.info.name} interrupted the turn`, 'FEDERATED_HARNESS_INTERRUPTED')
       }
       projector.finish()
       // The log position is what a later rewind is measured against: a log
@@ -1918,8 +1918,12 @@ export class FederatedHarnessRuntime extends Service {
       }
       recordRequest(request)
       const permission = this.permission(agent.session)
+      const agents = this.ctx.get('agents') as { turnBoundaryOf?(session: unknown): { readonly lastTurn?: number } } | undefined
       const memberTurn = settings.debugOutgoingInstructions === true
-        ? this.ctx.get('sessionProjections')?.stateOf(agent.session, 'turnBoundary')?.lastTurn : undefined
+        ? (typeof agents?.turnBoundaryOf === 'function'
+            ? agents.turnBoundaryOf(agent.session)?.lastTurn
+            : (this.ctx.get('sessionProjections')?.stateOf(agent.session, 'turnBoundary') as { readonly lastTurn?: number } | undefined)?.lastTurn)
+        : undefined
       const nativeTasks = new PersistedNativeTasks(directory, harness, () => nativeTaskSource,
         error => this.ctx.logger.warn('federated-harness: member task state unavailable: %s', String(error)))
       const sharedEvents = new SharedToolEventMapper(harness,

@@ -1,5 +1,5 @@
 /** Newline-delimited JSON-RPC over a managed ACP subprocess. */
-import { LlmError } from '@deepseek-ai/dsh-llm'
+import { createLlmError } from '../harness-errors.ts'
 import { Buffer } from 'node:buffer'
 import type { Readable, Writable } from 'node:stream'
 
@@ -81,11 +81,11 @@ export class AcpConnection {
     if (this.failure !== undefined) throw this.failure
     if (this.input.destroyed || this.input.writableEnded) throw new Error('ACP input closed')
     const line = JSON.stringify(message)
-    if (Buffer.byteLength(line) > MAX_FRAME_BYTES) throw new LlmError('ACP outgoing frame exceeds the size limit', 'FEDERATED_HARNESS_PROTOCOL')
+    if (Buffer.byteLength(line) > MAX_FRAME_BYTES) throw createLlmError('ACP outgoing frame exceeds the size limit', 'FEDERATED_HARNESS_PROTOCOL')
     this.input.write(`${line}\n`)
   }
 
-  private readonly ended = () => this.close(new LlmError('ACP process closed stdout', 'FEDERATED_HARNESS_PROCESS_EXIT'))
+  private readonly ended = () => this.close(createLlmError('ACP process closed stdout', 'FEDERATED_HARNESS_PROCESS_EXIT'))
   private readonly broken = (error: Error) => this.close(error)
 
   private readonly read = (chunk: string) => {
@@ -93,17 +93,17 @@ export class AcpConnection {
     this.tail = lines.pop() ?? ''
     for (const line of lines) {
       if (this.failure !== undefined) break
-      if (Buffer.byteLength(line) > MAX_FRAME_BYTES) { this.close(new LlmError('ACP frame exceeds the size limit', 'FEDERATED_HARNESS_PROTOCOL')); break }
+      if (Buffer.byteLength(line) > MAX_FRAME_BYTES) { this.close(createLlmError('ACP frame exceeds the size limit', 'FEDERATED_HARNESS_PROTOCOL')); break }
       if (line.trim() === '') continue
       let raw: unknown
       try { raw = JSON.parse(line) }
-      catch (error) { this.close(new LlmError('ACP process wrote non-JSON output to stdout', 'FEDERATED_HARNESS_PROTOCOL', { cause: error })); break }
+      catch (error) { this.close(createLlmError('ACP process wrote non-JSON output to stdout', 'FEDERATED_HARNESS_PROTOCOL', { cause: error })); break }
       const message = acpObject(raw)
-      if (message?.jsonrpc !== '2.0') { this.close(new LlmError('Invalid ACP JSON-RPC message', 'FEDERATED_HARNESS_PROTOCOL')); break }
+      if (message?.jsonrpc !== '2.0') { this.close(createLlmError('Invalid ACP JSON-RPC message', 'FEDERATED_HARNESS_PROTOCOL')); break }
       if (typeof message.method === 'string') {
         const { method, params, id } = message
         if (id !== undefined && typeof id !== 'number' && typeof id !== 'string') {
-          this.close(new LlmError('Invalid ACP request ID', 'FEDERATED_HARNESS_PROTOCOL'))
+          this.close(createLlmError('Invalid ACP request ID', 'FEDERATED_HARNESS_PROTOCOL'))
           break
         }
         // Schedule in arrival order, but do not block subsequent frames on a human approval.
@@ -118,11 +118,11 @@ export class AcpConnection {
             const code = acpObject(error)?.code
             settle?.({ error: new AcpRequestError(typeof code === 'number' && Number.isInteger(code) ? code : undefined) })
           } else if ('result' in message) settle?.({ value: result })
-          else settle?.({ error: new LlmError('ACP response has no result', 'FEDERATED_HARNESS_PROTOCOL') })
+          else settle?.({ error: createLlmError('ACP response has no result', 'FEDERATED_HARNESS_PROTOCOL') })
         })
       }
     }
-    if (Buffer.byteLength(this.tail) > MAX_FRAME_BYTES) this.close(new LlmError('ACP frame exceeds the size limit', 'FEDERATED_HARNESS_PROTOCOL'))
+    if (Buffer.byteLength(this.tail) > MAX_FRAME_BYTES) this.close(createLlmError('ACP frame exceeds the size limit', 'FEDERATED_HARNESS_PROTOCOL'))
   }
 
   private async dispatch(method: string, params: unknown, id: string | number | undefined): Promise<void> {

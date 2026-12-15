@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IconChevronDownOutlineRegular, Menu, RiskConfirmation, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-remotes/client'
 import type { HarnessId, HarnessModelInfo } from '../contracts.ts'
 import { DEFAULT_AGENT_TEAM_MODE, DEFAULT_MEMBER_MAX_PARALLEL, parseTeamSettings, teamPermissionModes, type AgentTeamMode, type TeamMemberConfig, type TeamPermissionMode, type TeamSettings } from '../team-settings.ts'
 import type { HarnessModelLoader } from './HarnessManagePanel.tsx'
@@ -14,8 +13,34 @@ import css from './SettingsRows.module.css'
 import { HARNESS_IDS } from '../harness-ids.ts'
 import type { SubscribeNativeCatalog } from './model-catalog-events.ts'
 
+/** Structural subset of the Host model catalog shared across DSH 0.2.x and 0.3.x. */
+export interface DshModelCatalogEffort {
+  readonly id: string
+  readonly name: string
+}
+
+export interface DshModelCatalogModel {
+  readonly id: string
+  readonly name: string
+  readonly reasoning?: {
+    readonly efforts: readonly DshModelCatalogEffort[]
+    readonly defaultEffort?: string
+  }
+}
+
+export interface DshModelCatalogGroup {
+  readonly id: string
+  readonly name: string
+  readonly models: readonly DshModelCatalogModel[]
+}
+
+export interface DshModelCatalog {
+  readonly groups: readonly DshModelCatalogGroup[]
+  readonly failures: readonly { readonly id: string }[]
+}
+
 /** Official Host catalog, also used by the native conversation model selector. */
-export type DshModelCatalogLoader = () => Promise<ModelCatalog>
+export type DshModelCatalogLoader = () => Promise<DshModelCatalog>
 
 interface ProviderOption {
   readonly id: string
@@ -294,7 +319,10 @@ export function TeamMembersPanel({ t, model, loadModels, loadDshModels, subscrib
         if (mounted.current) setProviders(previous => [
           ...result.groups.map(group => ({ id: group.id, name: group.name, models: group.models.map(item => ({
             id: item.id, name: item.name,
-            ...(item.reasoning === undefined ? {} : { reasoningEfforts: item.reasoning.efforts, defaultReasoningEffort: item.reasoning.defaultEffort }),
+            ...(item.reasoning === undefined ? {} : {
+              reasoningEfforts: item.reasoning.efforts,
+              ...(item.reasoning.defaultEffort === undefined ? {} : { defaultReasoningEffort: item.reasoning.defaultEffort }),
+            }),
           })) })),
           ...previous.filter(provider => result.failures.some(failure => failure.id === provider.id)),
         ])

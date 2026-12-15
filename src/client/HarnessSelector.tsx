@@ -35,6 +35,7 @@ import { resolveAppearance, resolveHarnessOrder, resolveModelOrder } from '../ap
 import { HarnessQuota, type HarnessQuotaLoader } from './HarnessQuota.tsx'
 import { modelInsightFitsBeside, useModelInsightPreview } from './ModelInsightCard.tsx'
 import { ModelMenuOptions, type ModelMenuOptionsHost } from './ModelMenuOptions.tsx'
+import type { DshModelCatalogGroup } from './TeamMembersPanel.tsx'
 import css from './HarnessSelector.module.css'
 
 /** Keys that move a range input's value. */
@@ -61,7 +62,7 @@ export interface HarnessSelectorInjected {
   readonly loadQuota?: HarnessQuotaLoader
   readonly peekModels?: (harness: string) => FederatedModelsResult | undefined
   readonly subscribeNativeCatalog?: SubscribeNativeCatalog
-  readonly refreshDshModels?: () => Promise<ModelDirectoryState['groups']>
+  readonly refreshDshModels?: () => Promise<readonly DshModelCatalogGroup[]>
   readonly command: (line: string) => Promise<boolean>
   readonly loadModels: (harness: string, refresh: ModelCatalogRefresh) => Promise<FederatedModelsResult>
   /** Last-used effort per `<harness>/<model-id>`; shown on sliders and applied on click. */
@@ -300,7 +301,7 @@ export function HarnessSelector(
 ) {
   const projection = useProjection('federatedHarness') as FederatedHarnessProjection | undefined
   const [directoryState, setDirectoryState] = useState<ModelDirectoryState>(() => directory.store.getSnapshot())
-  const [dshRefresh, setDshRefresh] = useState<{ base: ModelDirectoryState['groups']; groups: ModelDirectoryState['groups'] }>()
+  const [dshRefresh, setDshRefresh] = useState<{ base: readonly DshModelCatalogGroup[]; groups: readonly DshModelCatalogGroup[] }>()
   const [dshRefreshing, setDshRefreshing] = useState(false)
   const [open, setOpen] = useState(false)
   const [availability, setAvailability] = useState<PickerPreferences>({})
@@ -359,7 +360,8 @@ export function HarnessSelector(
       || (harnessAvailable(availability, id) && providers.some(provider => provider.id === id))),
     [providers, availability],
   )
-  const dshGroups = dshRefresh !== undefined && dshRefresh.base === directoryState.groups ? dshRefresh.groups : directoryState.groups
+  const directoryGroups = directoryState.groups as readonly DshModelCatalogGroup[]
+  const dshGroups: readonly DshModelCatalogGroup[] = dshRefresh !== undefined && dshRefresh.base === directoryGroups ? dshRefresh.groups : directoryGroups
   const dshModels = useMemo<readonly PickerModel[]>(
     () => dshGroups.flatMap(group => group.models.map(model => ({
       id: model.id,
