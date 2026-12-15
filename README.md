@@ -11,6 +11,7 @@
 <p>
   <strong>简体中文</strong> ·
   <a href="README.en.md">English</a> ·
+  <a href="#news">最新动态</a> ·
   <a href="https://shkzhang.github.io/dsh-together/">项目官网</a> ·
   <a href="docs/README.zh.md">完整文档</a>
 </p>
@@ -32,6 +33,36 @@
 <img src="assets/demo-handoff.gif" alt="DSH Together 实录演示：在 DeepSeek Harness Desktop 同一条对话中切换引擎接力协作" width="100%" />
 
 </div>
+
+<br />
+
+<a id="news"></a>
+
+## 📢 最新动态
+
+> 这里以非技术方式记录 DSH Together 的重要新功能与版本里程碑（日常小改与细节修补不在此列出）。
+
+<table>
+  <tr>
+    <td width="64%" valign="top">
+      <p><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>扩展功能上线，首发「侧边对话」插件</strong></p>
+      <p>为了保持主插件轻量化、让可选能力按需解耦，新增 <strong>扩展功能</strong> 管理页（前往 <strong>设置 → 智能体引擎 → 扩展功能</strong> 即可一键安装、启用或停用官方扩展）。首批上线 <strong>「侧边对话（Side Chat）」</strong> 插件：可在主对话右侧随时开启伴随式侧边聊天，用来讨论想法、拆解任务或规划下一步，既可按需参考主对话进展，又不打断主对话节奏。</p>
+      <hr />
+      <p><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>新增插件内自动检查与一键更新</strong></p>
+      <p>在 <strong>设置 → 智能体引擎</strong> 顶部新增更新检查与一键升级入口，能够更快发现并拉取最新版本，减少等待 DSH 默认更新源缓存刷新带来的延迟。</p>
+      <hr />
+      <p><strong>2026-12-15 · <code>v0.1.12</code> – <code>v0.1.15</code></strong> · <strong>适配 DSH <code>0.3.0-rc.2</code></strong></p>
+      <p>完成对 DeepSeek Harness <code>0.3.0-rc.2</code> 的兼容适配，同时保持向下兼容。已在 <strong>macOS</strong> 上实测通过 <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.2</code></strong>。</p>
+      <hr />
+      <p><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>新增模型收藏夹 &amp; 接入 DSH 官方智能体团队协作</strong></p>
+      <p>模型选择器新增 <strong>收藏夹</strong>，可将常用的跨引擎模型一键置顶收藏；同时正式接入 DSH 官方的 <strong>「官方智能体团队协作」</strong> 功能与界面（可在 <strong>设置 → 智能体引擎 → 团队成员 → 官方智能体团队协作</strong> 中选择 <strong>「启用」</strong> 自动开启，或选 <strong>「手动」</strong> 在模型选择器中按对话开关）。</p>
+    </td>
+    <td width="36%" valign="top" align="center">
+      <img src="assets/news-side-chat.png" alt="侧边对话（Side Chat）扩展界面预览：在主对话旁伴随式讨论想法与拆解计划" width="100%" />
+      <p align="center"><sub><strong>「侧边对话」扩展预览</strong><br />伴随主对话随时讨论想法、拆解问题与规划下一步</sub></p>
+    </td>
+  </tr>
+</table>
 
 <br />
 

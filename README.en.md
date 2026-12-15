@@ -11,6 +11,7 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 <p>
   <a href="README.md">简体中文</a> ·
   <strong>English</strong> ·
+  <a href="#news">News</a> ·
   <a href="https://shkzhang.github.io/dsh-together/en.html">Website</a> ·
   <a href="docs/README.md">Full Docs</a>
 </p>
@@ -32,6 +33,36 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 <img src="assets/demo-handoff.gif" alt="DSH Together live demo — switching engines mid-conversation in DeepSeek Harness Desktop" width="100%" />
 
 </div>
+
+<br />
+
+<a id="news"></a>
+
+## 📢 News
+
+> Major releases and user-facing milestones for DSH Together, written in plain language (routine tweaks and minor fixes are omitted).
+
+<table>
+  <tr>
+    <td width="64%" valign="top">
+      <p><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>Extensions Hub &amp; First Extension: Side Chat</strong></p>
+      <p>To keep the core plugin lightweight and decouple optional features, a new <strong>Extensions</strong> tab is now available under <strong>Settings → Agent engines → Extensions</strong> for one-click install and toggle. The first companion extension, <strong>Side Chat</strong>, lets you open a companion chat right next to your main thread to brainstorm, break down tasks, or plan next steps—referencing the main conversation on demand without interrupting it.</p>
+      <hr />
+      <p><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>Built-in Update Check &amp; One-Click Updates</strong></p>
+      <p>Added an in-settings update check and one-click upgrade entry at the top of <strong>Settings → Agent engines</strong> so new releases reach you faster without waiting on DSH's default plugin registry cache delay.</p>
+      <hr />
+      <p><strong>2026-12-15 · <code>v0.1.12</code> – <code>v0.1.15</code></strong> · <strong>DSH <code>0.3.0-rc.2</code> Compatibility</strong></p>
+      <p>Updated for DeepSeek Harness <code>0.3.0-rc.2</code> while keeping backwards compatibility intact. Verified on <strong>macOS</strong> across <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.2</code></strong>.</p>
+      <hr />
+      <p><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>Favorite Models &amp; Official Agent Teams Integration</strong></p>
+      <p>Pin your go-to models across engines with <strong>Favorites</strong> in the model picker, and use DSH's built-in <strong>Official Agent Teams</strong> workflow and UI directly (open <strong>Settings → Agent engines → Team members → Official Agent Teams</strong> and choose <strong>Enabled</strong> to turn it on automatically, or <strong>Manual</strong> to toggle it per conversation in the model picker).</p>
+    </td>
+    <td width="36%" valign="top" align="center">
+      <img src="assets/news-side-chat.png" alt="Side Chat extension preview: a companion conversation alongside the main thread" width="100%" />
+      <p align="center"><sub><strong>Side Chat Extension Preview</strong><br />Brainstorm, break down tasks, and plan next steps beside your main thread</sub></p>
+    </td>
+  </tr>
+</table>
 
 <br />
 
