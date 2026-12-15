@@ -3,6 +3,8 @@ import { z } from 'zod'
 
 declare const __TOGETHER_VERSION__: string
 
+/** Package name published to npm and registered in DSH profiles. */
+export const PLUGIN_PACKAGE_NAME = 'dsh-harness-together'
 /** Version of the package that produced this bundle. */
 export const PLUGIN_VERSION = __TOGETHER_VERSION__
 /** Public repository used by the settings GitHub action and release links. */

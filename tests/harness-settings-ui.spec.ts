@@ -227,7 +227,7 @@ describe('Harness settings interactions', () => {
     return element
   }
 
-  async function render(catalogs: Pick<Parameters<typeof HarnessSettingsPage>[0], 'subscribeReviewCatalog' | 'subscribeNativeCatalog'> = {}) {
+  async function render(catalogs: Pick<Parameters<typeof HarnessSettingsPage>[0], 'subscribeReviewCatalog' | 'subscribeNativeCatalog' | 'loadExtensions' | 'openPlugins'> = {}) {
     await act(async () => { root.render(createElement(HarnessSettingsPage, {
       t: (key: string) => zh[key as keyof typeof zh] ?? key, loadModels, loadQuota: readQuota, loadRuntime, loadDshModels, ...catalogs,
     })) })
@@ -1599,10 +1599,64 @@ describe('Harness settings interactions', () => {
     expect(patches).toEqual([{ harnessSystemPrompts: { claude: { text: 'Claude only' } } }])
   })
 
+  it('toggles a local extension without offering registry replacement and reports restart requirements', async () => {
+    const setBundleEnabled = vi.fn(async () => ({ ok: true as const, value: { application: 'restart-required' } }))
+    const manager = { listBundles: async () => ({ ok: true as const, value: [] }), setBundleEnabled }
+    await render({ loadExtensions: async () => ({ manager, bundles: [{ name: 'dsh-side-chat', enabled: false, source: 'link:/chat' }] }) })
+    await tab('扩展功能')
+    const panel = find<HTMLElement>('[id$="-extensions-panel"]')
+    expect(panel.textContent).not.toMatch(/这两个插件均可独立使用|检查更新/)
+    await click(find<HTMLInputElement>('[aria-label="侧边对话"]'))
+    expect(setBundleEnabled).toHaveBeenCalledWith('dsh-side-chat', true)
+    expect(panel.textContent).toContain('重启 DSH 后生效')
+  })
+
+  it('keeps live connectivity visible when management is unavailable', async () => {
+    Object.assign(window, { __dshCcSwitchReady: true })
+    try {
+      await render({ loadExtensions: async () => { throw new Error('denied') } })
+      await tab('扩展功能')
+      const panel = find<HTMLElement>('[id$="-extensions-panel"]')
+      expect(panel.textContent).toContain('已连接')
+      expect(panel.querySelectorAll('[role="alert"]')).toHaveLength(1)
+      expect(panel.textContent).toContain('denied')
+      expect(panel.textContent).not.toContain('未安装')
+    } finally { Reflect.deleteProperty(window, '__dshCcSwitchReady') }
+  })
+
+  it('previews the exact local extension before explicit installation', async () => {
+    const inspect = vi.fn(async () => ({ ok: true as const, value: { status: 'accepted', kind: 'path', name: 'dsh-side-chat', version: '1.2.3', bundle: true } }))
+    const installBundle = vi.fn(async () => ({ ok: true as const, value: { application: 'applied' } }))
+    const manager = { listBundles: async () => ({ ok: true as const, value: [] }), inspect, installBundle }
+    await render({ loadExtensions: async () => ({ manager, bundles: [] }) })
+    await tab('扩展功能')
+    const panel = find<HTMLElement>('[id$="-extensions-panel"]')
+    const action = (label: string) => [...panel.querySelectorAll('button')].find(button => button.textContent === label)!
+    await click(action('本地安装'))
+    await change(panel.querySelector('input')!, '/trusted/chat')
+    await act(async () => { Simulate.submit(panel.querySelector('form')!) })
+    expect(panel.textContent).toContain('1.2.3')
+    expect(installBundle).not.toHaveBeenCalled()
+    await click(action('安装但暂不启用'))
+    expect(installBundle).toHaveBeenCalledOnce()
+  })
+
+  it('only probes optional bundles on demand and delegates management to the host', async () => {
+    const loadExtensions = vi.fn(async () => ({ manager: { listBundles: async () => ({ ok: true as const, value: [] }) }, bundles: [{ name: '@harness-together/side-chat', enabled: false, version: '0.1.0' }] }))
+    const openPlugins = vi.fn()
+    await render({ loadExtensions, openPlugins })
+    expect(loadExtensions).not.toHaveBeenCalled()
+    await tab('扩展功能')
+    expect(container.textContent).toContain('已禁用')
+    expect(container.textContent).toContain('未安装')
+    await click([...container.querySelectorAll('button')].find(item => item.textContent === '插件管理器')!)
+    expect(openPlugins).toHaveBeenCalledOnce()
+  })
+
   it('supports keyboard tab navigation and keeps delivery automatic without remote-workspace controls', async () => {
     await render()
     const topTabs = [...container.querySelectorAll('[role="tablist"]')][0]?.querySelectorAll('[role="tab"]')
-    expect([...topTabs ?? []].map(item => item.querySelectorAll('[aria-hidden="true"] svg').length)).toEqual([1, 1, 1, 1, 1])
+    expect([...topTabs ?? []].map(item => item.querySelectorAll('[aria-hidden="true"] svg').length)).toEqual([1, 1, 1, 1, 1, 1])
     const first = find<HTMLButtonElement>('[role="tab"]')
     await act(async () => { Simulate.keyDown(first, { key: 'ArrowRight' }) })
     expect(document.activeElement?.textContent).toBe('提示词')

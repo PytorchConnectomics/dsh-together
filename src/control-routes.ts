@@ -1,3 +1,4 @@
+import { SIDE_TOOL, sideToolEnabled } from './side-chat.ts'
 import { CLI_INSTALL_ROUTE, isCliHarness } from './cli-install-contract.ts'
 import type { CliInstaller } from './cli-install.ts'
 import { appearanceSchema, mergeAppearance } from './appearance.ts'
@@ -676,7 +677,7 @@ export function registerControlRoutes(
         const entry = {
           name: tool.name,
           description: tool.description,
-          shared: settings.sharedTools?.[tool.name] === true,
+          shared: tool.name === SIDE_TOOL ? sideToolEnabled(ctx, settings) : settings.sharedTools?.[tool.name] === true,
         }
         const server = mcpServerOf(tool.name)
         if (server === undefined) {

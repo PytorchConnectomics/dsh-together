@@ -1,3 +1,4 @@
+import { listExtensions } from './extension-manager.ts'
 import type { NativeQuota } from '../native-quota.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -382,13 +383,24 @@ export function apply(ctx: ClientContext): void {
       const reset = scope.on('connection/reset', listener)
       return () => { unsubscribe(); reset() }
     }
+    const loadExtensions = () => listExtensions(key => scope.get(key as never))
+    const openPlugins = () => {
+      const navigation: unknown = scope.get('pluginNavigation' as never)
+      if (navigation && typeof navigation === 'object' && 'openList' in navigation && typeof navigation.openList === 'function') {
+        navigation.openList()
+        return
+      }
+      const layout: unknown = scope.get('layout' as never)
+      if (!layout || typeof layout !== 'object' || !('selectPanel' in layout) || typeof layout.selectPanel !== 'function') throw new Error('layout.selectPanel')
+      layout.selectPanel('plugins')
+    }
     scope.slots.inject('settings.section' as never, () => scope.slots.register({
       name: 'settings.section',
       id: 'federated-harness',
       order: 30,
       label: () => t('perm.nav'),
       locale: NS,
-      inject: () => ({ loadModels, loadQuota, loadRuntime, subscribeReviewCatalog, subscribeNativeCatalog: nativeCatalogEvents.subscribe, loadDshModels: () => fetchDshModelCatalog(scope as unknown as Parameters<typeof fetchDshModelCatalog>[0]) }),
+      inject: () => ({ loadExtensions, openPlugins, loadModels, loadQuota, loadRuntime, subscribeReviewCatalog, subscribeNativeCatalog: nativeCatalogEvents.subscribe, loadDshModels: () => fetchDshModelCatalog(scope as unknown as Parameters<typeof fetchDshModelCatalog>[0]) }),
     } as never, HarnessSettingsPage as never))
   })
 }

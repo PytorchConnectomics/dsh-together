@@ -11,7 +11,7 @@ afterEach(async () => {
   await Promise.all(temps.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
 
-async function setup(agentTeams?: unknown, agentTeamMode?: 'disabled' | 'enabled' | 'manual') {
+async function setup(agentTeams?: unknown, agentTeamMode?: 'disabled' | 'enabled' | 'manual', tool = 'team_task_list') {
   const dir = await mkdtemp(join(tmpdir(), 'together-team-task-share-'))
   temps.push(dir)
   const settingsPath = join(dir, 'settings.json')
@@ -23,10 +23,10 @@ async function setup(agentTeams?: unknown, agentTeamMode?: 'disabled' | 'enabled
   }), 'utf8')
   const ctx = new Context()
   const executed: string[] = []
-  const admission = { view: () => new Map([['team_task_list', {}]]), dispose: vi.fn() }
+  const admission = { view: () => new Map([[tool, {}]]), dispose: vi.fn() }
   ctx.provide('tools' as never, {
     resolve: vi.fn(async () => admission),
-    schemas: () => [{ name: 'team_task_list', description: 'List shared tasks', parameters: { type: 'object', properties: {} } }],
+    schemas: () => [{ name: tool, description: 'List shared tasks', parameters: { type: 'object', properties: {} } }],
     execute: vi.fn(async ({ calls }: { calls: readonly { id: string; name: string }[] }) => {
       executed.push(...calls.map(c => c.name))
       return { results: calls.map(c => ({ callId: c.id, result: { isError: false, content: [{ type: 'text', text: '{"tasks":[]}' }] } })) }
@@ -50,8 +50,35 @@ async function setup(agentTeams?: unknown, agentTeamMode?: 'disabled' | 'enabled
     executeSharedToolRequest: (sessionKey: string, turn: unknown, reqPath: string, resPath: string) => Promise<void>
     closeSharedToolTurn: (turn: unknown) => Promise<void>
   }
-  return { dir, handoffDir, agent, session, internals, executed }
+  return { dir, handoffDir, agent, session, internals, executed, ctx, runtime, settingsPath }
 }
+
+it('revokes a published Side Chat tool on unload even with an explicit saved grant', async () => {
+  const tool = 'main_session_records'
+  const { ctx, runtime, settingsPath, handoffDir, agent, session, internals, executed } = await setup(undefined, undefined, tool)
+  expect(runtime.sideChatV1()).toBeUndefined()
+  const original = await readFile(settingsPath, 'utf8')
+  const unload = ctx.provide('sideChatContext', {
+    version: 1, autoShare: false, isLinked: (id: string) => id === session.id, briefing: () => 'side',
+  })
+  expect(runtime.sideChatV1()?.toolShared).toBe(false)
+  expect(await readFile(settingsPath, 'utf8')).toBe(original)
+  expect(runtime.sideChatV1(true)?.toolShared).toBe(true)
+  const turn = await internals.prepareSharedToolTurn(agent, handoffDir, new AbortController().signal, { provider: 'p', model: 'm' })
+  try {
+    expect(turn.lease.publishedTools.has(tool)).toBe(true)
+    unload()
+    const req = join(handoffDir, 'request.json')
+    const res = join(handoffDir, 'response.json')
+    await writeFile(req, JSON.stringify({ id: 'side', sessionId: String(session.id), turnId: turn.lease.turnId,
+      source: 'session-bound', tool, arguments: {} }))
+    await internals.executeSharedToolRequest(String(session.id), turn, req, res)
+    expect(await readFile(res, 'utf8')).toContain('not shared')
+    expect(executed).toEqual([])
+  } finally {
+    await internals.closeSharedToolTurn(turn)
+  }
+})
 
 describe('official Agent Teams auto-sharing without configured Together members', () => {
   it('publishes and executes admitted team_task_list in manual mode when agentTeams.isEnabled(agent) is true', async () => {

@@ -70,7 +70,7 @@ async function boot(profile: PatchOptions[] = []): Promise<Context> {
     } },
   })
   await ctx.loader.create({ name: 'cordis:include', config: {
-    path: pathToFileURL(configPath).href, patches: [...bundle, ...profile],
+    path: pathToFileURL(configPath).href, patches: [...structuredClone(bundle), ...profile],
   } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) {
@@ -180,5 +180,31 @@ describe('Together auto-approval preset on a composed host', () => {
   it('does not add a preset when the main Together entry is disabled at startup', async () => {
     const ctx = await boot([{ id: 'dsh-harness-together', disabled: true }])
     expect(ctx.permissionPresets.catalog().options.map(option => option.value)).not.toContain('auto-approve')
+  })
+
+  it('still injects auto-approve during live hot-enable before the main Together row enters the loader', async () => {
+    const ctx = await boot([{ id: 'permission', config: { defaultPreset: 'auto-approve' } }])
+    const [hook] = ctx.events.dispatch('waterfall', ['internal/config'])
+    const permission = [...ctx.loader.entries()].find(entry => entry.options.id === 'permission')!.fiber!
+    const mainEntry = [...ctx.loader.entries()].find(entry => entry.options.name === 'dsh-harness-together')!
+    // Simulate bundle hot-enable where permission-preset activates before the main row is registered.
+    const spy = vi.spyOn(ctx.loader, 'entries').mockImplementation(function* () {
+      for (const entry of [permission.entry!]) yield entry
+    })
+    try {
+      expect(mainEntry.options.name).toBe('dsh-harness-together')
+      const baseConfig = {
+        defaultPreset: 'auto-approve',
+        presets: {
+          'read-only': { sandbox: 'read-only', approval: 'ask' },
+          'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
+          'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
+        },
+      }
+      const resolved = hook(permission, () => baseConfig) as { presets?: Record<string, unknown> }
+      expect(resolved.presets).toHaveProperty('auto-approve')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

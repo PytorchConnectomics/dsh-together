@@ -4,8 +4,9 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PluginActions } from '../src/client/PluginActions.tsx'
+import { OFFICIAL_NPM_REGISTRY, type ExtensionActions } from '../src/client/extension-manager.ts'
 import { zh, en } from '../src/client/locales.ts'
-import { PLUGIN_FEEDBACK_URL, PLUGIN_REPOSITORY_URL, PLUGIN_UPDATE_ROUTE, PLUGIN_VERSION } from '../src/plugin-update-contract.ts'
+import { PLUGIN_FEEDBACK_URL, PLUGIN_PACKAGE_NAME, PLUGIN_REPOSITORY_URL, PLUGIN_UPDATE_ROUTE, PLUGIN_VERSION } from '../src/plugin-update-contract.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
   const { Button } = await import('../../../packages/client/ui-primitives/src/Button.tsx')
@@ -36,10 +37,10 @@ describe('settings plugin actions', () => {
     vi.restoreAllMocks()
   })
 
-  async function render(locale: typeof zh | typeof en = zh) {
+  async function render(locale: typeof zh | typeof en = zh, loadExtensions?: ExtensionActions['loadExtensions']) {
     const t: PropsLocale<'federatedHarness'>['t'] = (key, params) => Object.entries(params ?? {}).reduce(
       (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)), locale[key as keyof typeof locale] ?? key)
-    await act(async () => { root.render(createElement(PluginActions, { t, saveStatus: createElement('span', null, 'saved') })) })
+    await act(async () => { root.render(createElement(PluginActions, { t, saveStatus: createElement('span', null, 'saved'), ...(loadExtensions && { loadExtensions }) })) })
   }
   function buttons() { return [...container.querySelectorAll<HTMLButtonElement>('button')] }
   function checkButton() { return buttons()[2]! }
@@ -139,5 +140,106 @@ describe('settings plugin actions', () => {
           "title": "Harness collaboration",
         }
       `)
+  })
+
+  it('delegates one-click self-update to the host plugin manager without probing on mount', async () => {
+    const [major = '0'] = PLUGIN_VERSION.split('.')
+    const latest = `${Number(major) + 1}.0.0`
+    const listVersions = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        status: 'listed' as const,
+        registry: OFFICIAL_NPM_REGISTRY,
+        installed: PLUGIN_VERSION,
+        versions: [{ version: latest, bundle: true, prerelease: false }],
+      },
+    }))
+    const updateBundle = vi.fn(async () => ({
+      ok: true as const,
+      value: { from: PLUGIN_VERSION, to: latest, step: 'install', result: { application: 'restart-required' } },
+    }))
+    const loadExtensions = vi.fn(async () => ({
+      manager: { listBundles: async () => ({ ok: true as const, value: [] }), listVersions, updateBundle },
+      bundles: [{ name: PLUGIN_PACKAGE_NAME, enabled: true, version: PLUGIN_VERSION, source: PLUGIN_VERSION, update: 'registry' as const }],
+    }))
+    fetcher.mockResolvedValueOnce(response(`v${latest}`))
+
+    await render(zh, loadExtensions)
+    expect(loadExtensions).not.toHaveBeenCalled()
+    await check()
+    expect(listVersions).toHaveBeenCalledWith(PLUGIN_PACKAGE_NAME, { registry: OFFICIAL_NPM_REGISTRY })
+    const updateButton = buttons().find(button => button.textContent === `更新到 v${latest}`)
+    expect(updateButton).toBeDefined()
+    await act(async () => { updateButton!.click() })
+    expect(updateBundle).toHaveBeenCalledWith(PLUGIN_PACKAGE_NAME, latest, expect.objectContaining({
+      registry: OFFICIAL_NPM_REGISTRY,
+      requestId: expect.any(String),
+    }))
+    expect(status()).toContain(`已更新到 v${latest}，重启 DSH 后生效。`)
+  })
+
+  it('falls back to npm registry when GitHub lookup fails and reports host rollback on failure', async () => {
+    const [major = '0'] = PLUGIN_VERSION.split('.')
+    const latest = `${Number(major) + 1}.0.0`
+    const listVersions = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        status: 'listed' as const,
+        registry: OFFICIAL_NPM_REGISTRY,
+        installed: PLUGIN_VERSION,
+        versions: [{ version: latest, bundle: true, prerelease: false }],
+      },
+    }))
+    const updateBundle = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        from: PLUGIN_VERSION,
+        to: latest,
+        step: 'install',
+        result: { application: 'failed', error: { code: 'operation-error', diagnostic: 'STRICT_MIN_RELEASE_AGE' } },
+        restore: { application: 'applied' },
+      },
+    }))
+    const loadExtensions = vi.fn(async () => ({
+      manager: { listBundles: async () => ({ ok: true as const, value: [] }), listVersions, updateBundle },
+      bundles: [{ name: PLUGIN_PACKAGE_NAME, enabled: true, version: PLUGIN_VERSION, source: PLUGIN_VERSION, update: 'registry' as const }],
+    }))
+    fetcher.mockResolvedValueOnce(new Response('{}', { status: 503 }))
+
+    await render(zh, loadExtensions)
+    await check()
+    const updateButton = buttons().find(button => button.textContent === `更新到 v${latest}`)
+    expect(updateButton).toBeDefined()
+    await act(async () => { updateButton!.click() })
+    expect(status()).toContain(`更新失败，已自动回退到 v${PLUGIN_VERSION}：STRICT_MIN_RELEASE_AGE`)
+    expect(container.querySelector('[role="status"]')?.getAttribute('data-error')).toBe('true')
+  })
+
+  it('explains non-registry installs and npm publishing lag without offering a broken update button', async () => {
+    const [major = '0'] = PLUGIN_VERSION.split('.')
+    const latest = `${Number(major) + 1}.0.0`
+    const listVersions = vi.fn(async () => ({
+      ok: true as const,
+      value: { status: 'listed' as const, registry: OFFICIAL_NPM_REGISTRY, installed: PLUGIN_VERSION, versions: [] },
+    }))
+    const updateBundle = vi.fn()
+
+    fetcher.mockResolvedValueOnce(response(`v${latest}`))
+    await render(zh, async () => ({
+      manager: { listBundles: async () => ({ ok: true as const, value: [] }), listVersions, updateBundle },
+      bundles: [{ name: PLUGIN_PACKAGE_NAME, enabled: true, version: PLUGIN_VERSION, source: 'file:/tmp/together.tgz' }],
+    }))
+    await check()
+    expect(status()).toContain(zh['settings.plugin.unsupported'])
+    expect(buttons().some(button => button.textContent?.includes('更新到'))).toBe(false)
+
+    fetcher.mockResolvedValueOnce(response(`v${latest}`))
+    await render(zh, async () => ({
+      manager: { listBundles: async () => ({ ok: true as const, value: [] }), listVersions, updateBundle },
+      bundles: [{ name: PLUGIN_PACKAGE_NAME, enabled: true, version: PLUGIN_VERSION, source: PLUGIN_VERSION, update: 'registry' as const }],
+    }))
+    await check()
+    expect(status()).toContain(zh['settings.plugin.publishing'])
+    expect(buttons().some(button => button.textContent?.includes('更新到'))).toBe(false)
   })
 })

@@ -1,3 +1,4 @@
+import { SIDE_TOOL, sideContext, sidePrompt, sideToolEnabled } from './side-chat.ts'
 import { SharedToolEventMapper, SharedToolReceipts, recordSharedToolResult } from './shared-tool-results.ts'
 import { PersistedNativeTasks } from './native-task-state.ts'
 import { createLlmError, federatedError } from './harness-errors.ts'
@@ -568,6 +569,18 @@ export class FederatedHarnessRuntime extends Service {
       onMessage: (textBlocks, images) => record({ harness, channel: 'message', textBlocks,
         attachments: images.map(({ name, mediaType, data }) => ({ mediaType, sizeBytes: data.byteLength, ...(name === undefined ? {} : { name }) })),
       }),
+    }
+  }
+
+  /** Query Side Chat sharing; only its explicit enable action persists a change. */
+  sideChatV1(enable = false) {
+    if (!sideContext(this.ctx)) return undefined
+    const settings = readRemoteBridgeSettings(this.config.remoteSettingsPath)
+    if (enable) writeRemoteBridgeSettings({ ...settings, sharedTools: { ...settings.sharedTools, [SIDE_TOOL]: true } }, this.config.remoteSettingsPath)
+    return {
+      toolShared: enable || sideToolEnabled(this.ctx, settings),
+      explicitlyDisabled: !enable && settings.sharedTools?.[SIDE_TOOL] === false,
+      promptSectionShared: settings.dshPromptSections?.shared?.['side-chat:assistant'] === true,
     }
   }
 
@@ -1366,13 +1379,14 @@ export class FederatedHarnessRuntime extends Service {
     // remain owned by its provider. DSH uses the registered prompt section.
     const turnSettings = readRemoteBridgeSettings(this.config.remoteSettingsPath)
     const presentation: unknown = this.ctx.get('genuiAnswerPresentation' as never)
+    const side = sidePrompt(this.ctx, turnSettings, String(payload.agent.session.id), harness)
     const selectedDshSections = this.config.collectDshSections === undefined
       ? []
-      : await this.config.collectDshSections(payload.agent, turnSettings.dshPromptSections, harness)
+      : await this.config.collectDshSections(payload.agent, side.selections, harness)
     const configuredPrompt = systemPromptFor(turnSettings, harness, { dshSections: selectedDshSections })
     const guidance = presentation !== null && typeof presentation === 'object' && 'guidance' in presentation
       && typeof presentation.guidance === 'string' ? presentation.guidance : undefined
-    const customSystemPrompt = [configuredPrompt, guidance && !configuredPrompt?.includes(guidance.trim()) ? guidance : undefined]
+    const customSystemPrompt = [configuredPrompt, side.brief, guidance && !configuredPrompt?.includes(guidance.trim()) ? guidance : undefined]
       .filter(Boolean).join('\n\n') || undefined
     // The federated MCP server (context read, notes, shared DSH tools) and the
     // unified rules ride every external turn of a carrying mode, not only
@@ -2069,7 +2083,7 @@ export class FederatedHarnessRuntime extends Service {
       tool.name === 'present'
       || memberTools.includes(tool.name)
       || (teamTaskBridge && (TEAM_TASK_TOOLS as readonly string[]).includes(tool.name))
-      || shared[tool.name] === true,
+      || (tool.name === SIDE_TOOL ? sideToolEnabled(this.ctx, settings, String(agent.session.id)) : shared[tool.name] === true),
     ).map(tool => tool.name))
     const bridgedPlanExit = planTurn !== undefined && planTurn.harness === 'codex'
     if (bridgedPlanExit) enabled.add('exit_plan_mode')
@@ -2204,7 +2218,9 @@ export class FederatedHarnessRuntime extends Service {
       const teamMode = settings.agentTeamMode ?? DEFAULT_AGENT_TEAM_MODE
       const teamTaskBridge = (TEAM_TASK_TOOLS as readonly string[]).includes(request.tool)
         && isAgentTeamEnabled(this.ctx as unknown as ServiceLookup, turn.agent, teamMode)
-      if (request.tool !== 'present' && request.tool !== SESSION_QUERY_TOOL && !memberTools.includes(request.tool) && settings.sharedTools?.[request.tool] !== true && !planExitBridge && !teamTaskBridge) {
+      const shared = request.tool === SIDE_TOOL ? sideToolEnabled(this.ctx, settings, String(turn.agent.session.id))
+        : settings.sharedTools?.[request.tool] === true
+      if (request.tool !== 'present' && request.tool !== SESSION_QUERY_TOOL && !memberTools.includes(request.tool) && !shared && !planExitBridge && !teamTaskBridge) {
         throw new Error(`tool "${request.tool}" is not shared to this harness`)
       }
       const controller = new AbortController()

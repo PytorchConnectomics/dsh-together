@@ -1,3 +1,5 @@
+import { ExtensionsPanel } from './ExtensionsPanel.tsx'
+import type { ExtensionActions } from './extension-manager.ts'
 /** Tabbed Harness settings on one row anatomy and the host's own controls. */
 import { useEffect, useId, useRef, useState } from 'react'
 import { IconSettingsOutlineRegular, IconSlidersTwoOutlineRegular, SegmentedTabs, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -19,7 +21,7 @@ import { useHarnessSettings } from './settingsState.ts'
 import css from './HarnessSettings.module.css'
 import rows from './SettingsRows.module.css'
 
-interface Props extends PropsLocale<'federatedHarness'> {
+interface Props extends PropsLocale<'federatedHarness'>, ExtensionActions {
   readonly loadModels: HarnessModelLoader
   readonly loadQuota: HarnessQuotaLoader
   readonly loadRuntime: HarnessRuntimeLoader
@@ -28,7 +30,7 @@ interface Props extends PropsLocale<'federatedHarness'> {
   readonly subscribeNativeCatalog?: SubscribeNativeCatalog
 }
 
-const TABS = ['general', 'prompts', 'tools', 'team', 'approvals'] as const
+const TABS = ['general', 'prompts', 'tools', 'team', 'approvals', 'extensions'] as const
 type Tab = typeof TABS[number]
 
 /**
@@ -69,7 +71,7 @@ function useStableScroller(active: Tab) {
  * @param props Locale and the same catalog and quota loaders used by the conversation selector.
  * @returns The tab strip and the open tab's settings panel.
  */
-export function HarnessSettingsPage({ t, loadModels, loadQuota, loadRuntime, loadDshModels, subscribeReviewCatalog, subscribeNativeCatalog }: Props) {
+export function HarnessSettingsPage({ t, loadExtensions, openPlugins, loadModels, loadQuota, loadRuntime, loadDshModels, subscribeReviewCatalog, subscribeNativeCatalog }: Props) {
   const id = useId()
   const [active, setActive] = useState<Tab>('general')
   const model = useHarnessSettings()
@@ -79,6 +81,7 @@ export function HarnessSettingsPage({ t, loadModels, loadQuota, loadRuntime, loa
     prompts: <IconSlidersTwoOutlineRegular size={14} />,
     tools: <Mark svg={GLYPH_RELAY} />,
     team: <Mark svg={GLYPH_MEMBER} />,
+    extensions: <IconSettingsOutlineRegular size={14} />,
     approvals: <Mark svg={GLYPH_SHIELD} />,
   }
   const tabOf = (value: Tab): SegmentedTab<Tab> => ({
@@ -87,11 +90,11 @@ export function HarnessSettingsPage({ t, loadModels, loadQuota, loadRuntime, loa
     id: `${id}-${value}-tab`,
     panelId: `${id}-${value}-panel`,
   })
-  const items = [tabOf('general'), tabOf('prompts'), tabOf('tools'), tabOf('team'), tabOf('approvals')] as
+  const items = [tabOf('general'), tabOf('prompts'), tabOf('tools'), tabOf('team'), tabOf('approvals'), tabOf('extensions')] as
     readonly [SegmentedTab<Tab>, ...SegmentedTab<Tab>[]]
   return (
     <div className={css.page} ref={page}>
-      <PluginActions t={t} saveStatus={<SaveStatus t={t} onRetry={model.retry}
+      <PluginActions t={t} {...(loadExtensions && { loadExtensions })} saveStatus={<SaveStatus t={t} onRetry={model.retry}
         state={model.error === 'save' ? 'failed' : model.saving ? 'saving' : model.saved ? 'saved' : 'idle'} />} />
       <SegmentedTabs className={css.tabStrip} items={items} value={active} onChange={setActive} label={t('perm.nav')} />
       {model.error === 'team-conflict' && <div className={css.notice} role="alert">{t('team.conflict')}</div>}
@@ -103,6 +106,10 @@ export function HarnessSettingsPage({ t, loadModels, loadQuota, loadRuntime, loa
       ) : null}
       {model.loading ? <div className={css.loading}><span className={css.spinner} role="status" aria-label={t('settings.loading')} /></div> : (
         <div className={css.pages}>
+          {active === 'extensions' && <div role="tabpanel" className={css.panel}
+            id={`${id}-extensions-panel`} aria-labelledby={`${id}-extensions-tab`}>
+            <ExtensionsPanel t={t} {...(loadExtensions && { loadExtensions })} {...(openPlugins && { openPlugins })} />
+          </div>}
           <div role="tabpanel" className={css.panel} hidden={active !== 'general'}
             id={`${id}-general-panel`} aria-labelledby={`${id}-general-tab`}>
             <HarnessManagePanel t={t} model={model} active={active === 'general'} loadModels={loadModels}

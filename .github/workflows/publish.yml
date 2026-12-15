@@ -195,3 +195,20 @@ jobs:
           }
           console.log(`::warning::dsh-harness-together@${version} is still being processed asynchronously by npm after 5 minutes; check https://www.npmjs.com/package/dsh-harness-together shortly.`)
           EOF
+
+      - name: Trigger npmmirror sync
+        run: |
+          node --input-type=module - <<'EOF'
+          const url = 'https://registry-direct.npmmirror.com/dsh-harness-together/sync?sync_upstream=true'
+          try {
+            const res = await fetch(url, { method: 'PUT', signal: AbortSignal.timeout(20_000) })
+            const body = (await res.text()).slice(0, 500)
+            if (res.ok) {
+              console.log(`Triggered npmmirror sync (${res.status}): ${body}`)
+            } else {
+              console.log(`::warning::npmmirror sync request returned HTTP ${res.status}: ${body}`)
+            }
+          } catch (error) {
+            console.log(`::warning::npmmirror sync request failed: ${error instanceof Error ? error.message : String(error)}`)
+          }
+          EOF

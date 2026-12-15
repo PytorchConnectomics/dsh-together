@@ -19,7 +19,11 @@ export function apply(ctx: Context): void {
     // The released Cordis passes the Fiber as an argument; the reference checkout binds it to this.
     const fiber = config instanceof Fiber ? config : this
     if (!fiber || fiber.entry?.options.name !== permissionPlugin || fiber.parent.fiber?.entry === fiber.entry) return raw
-    if (![...ctx.loader.entries()].some(entry => entry.options.name === 'dsh-harness-together' && !entry.disabled)) return raw
+    const mainEntries = [...ctx.loader.entries()].filter(entry => entry.options.name === 'dsh-harness-together')
+    // During live bundle hot-enable, this bootstrap row activates before the main
+    // `dsh-harness-together` row is inserted into `ctx.loader.entries()`. Only skip
+    // injection when a main row already exists and every copy is explicitly disabled.
+    if (mainEntries.length > 0 && !mainEntries.some(entry => !entry.disabled)) return raw
     if (raw !== undefined && !isRecord(raw)) return raw
     let presets = raw?.presets
     if (presets === undefined) {
