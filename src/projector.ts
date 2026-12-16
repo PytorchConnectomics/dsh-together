@@ -1,4 +1,5 @@
 import { NativeTaskTracker, type NativeTaskObserver } from './native-tasks.ts'
+import { rewriteHarnessMarkdown, type RewriteHarnessMarkdownOptions } from './markdown-links.ts'
 import {
   AssistantStreamAccumulator,
   LlmAttemptId,
@@ -100,6 +101,12 @@ export interface DshTurnProjectorOptions {
    * measured pressure but hides the occupancy meter.
    */
   readonly contextWindow?: number
+  /**
+   * Session workspace root used to remap virtual sandbox `/work/...` paths
+   * emitted by external harnesses (such as Antigravity) into workspace-relative
+   * links when `/work` is absent on the host. Falls back to `session.header?.cwd`.
+   */
+  readonly workspaceCwd?: string
 }
 
 function json(value: unknown): string {
@@ -119,21 +126,19 @@ function json(value: unknown): string {
 export const DEFAULT_STALLED_CALL_MS = 120_000
 
 /**
- * Rewrite Codex's citation directives and local-path links into inline-code
- * paths. DSH resolves inline-code file mentions against this turn's produced
- * files and opens them in the workspace viewer, while a local-path markdown
- * link is not a clickable destination at all.
+ * Normalize external-harness citation directives and non-DSH local file links
+ * (such as Antigravity `file:///` URIs, sandbox `/work/...` paths, IDE file
+ * schemes, `:line` suffixes, `#L10-20`, and Codex directives) into DSH-native
+ * clickable Markdown file links and readable prose.
  * @param text - Authored assistant text.
- * @returns Text with citation markup expressed the way DSH renders it.
+ * @param options - Optional workspace root for remapping sandbox paths.
+ * @returns Text normalized for DSH's Markdown renderer.
  */
-export function rewriteCodexCitations(text: string): string {
-  return text
-    .replace(/:codex-file-citation\{([^}]*)\}/gu, (match, attributes: string) => {
-      const path = /path="([^"]+)"/u.exec(attributes)?.[1]
-      return path === undefined ? match : `\`${path}\``
-    })
-    // Images keep their destination: they resolve to the same-origin file URL.
-    .replace(/(?<!!)\[([^\]]*)\]\((\/[^)\s]+)\)/gu, (_match, _label: string, path: string) => `\`${path}\``)
+export function rewriteCodexCitations(
+  text: string,
+  options?: RewriteHarnessMarkdownOptions,
+): string {
+  return rewriteHarnessMarkdown(text, options)
 }
 
 /** Compact a provider-complete message into DSH's durable stream representation. */
@@ -776,10 +781,12 @@ export class DshTurnProjector {
   private assistant(event: HarnessAssistantEvent): void {
     if (event.content.length === 0) return
     this.openStep()
-    // Citation directives and local-path links become inline-code mentions so
-    // DSH can open the produced file straight from the transcript.
+    const workspaceCwd = this.options.workspaceCwd ?? this.session.header?.cwd
+    const rewriteOptions = workspaceCwd === undefined ? undefined : { workspaceCwd }
+    // Normalize external-harness citations and file links (such as `file:///`
+    // URIs and `:line` suffixes) so DSH renders them as clickable file buttons.
     const content = event.content.map(block =>
-      block.type === 'text' ? { ...block, text: rewriteCodexCitations(block.text) }
+      block.type === 'text' ? { ...block, text: rewriteCodexCitations(block.text, rewriteOptions) }
         : block.type === 'tool-call' ? { ...block, name: block.name } : block,
     )
     if (content.some(block => block.type === 'text' && block.text.trim() !== '')) {

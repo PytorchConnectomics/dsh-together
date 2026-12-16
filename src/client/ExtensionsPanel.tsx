@@ -1,28 +1,79 @@
-/** Profile selection and live extension availability are separate signals. */
-import { useEffect, useRef, useState } from 'react'
+/** Profile selection, live extension availability, and hosted extension settings. */
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { isCcSwitchReady } from './model-catalog-events.ts'
-import { applyExtension, checkUpdate, extensions, findExtension, inspectPublished, inspectLocal, type Extension, type ExtensionActions, type Plan } from './extension-manager.ts'
+import {
+  applyExtension,
+  checkUpdate,
+  extensions,
+  findExtension,
+  inspectLocal,
+  inspectPublished,
+  publishedPackageName,
+  type Extension,
+  type ExtensionActions,
+  type Plan,
+} from './extension-manager.ts'
+import { EMPTY_EXTENSION_SETTINGS_SNAPSHOT } from './extension-settings-contract.ts'
 import css from './ExtensionsPanel.module.css'
 import rows from './SettingsRows.module.css'
 
 type Profile = Awaited<ReturnType<NonNullable<ExtensionActions['loadExtensions']>>>
 type Notice = { name: Extension; text: string; error?: boolean }
+interface ActiveSettingsView {
+  readonly key: string
+  readonly title: string
+  readonly extension?: Extension
+  readonly packageName?: string
+}
+
 function message(error: unknown) { return error instanceof Error ? error.message : String(error) }
 
-function ExtensionIcon({ name }: { name: Extension }) {
-  return <span className={css.icon}><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {name === 'dsh-side-chat' ? <>
+const NOOP_SUBSCRIBE = () => () => {}
+const EMPTY_SNAPSHOT = () => EMPTY_EXTENSION_SETTINGS_SNAPSHOT
+
+function ExtensionIcon({ kind }: { kind: Extension | 'custom' }) {
+  if (kind === 'dsh-side-chat') {
+    return <span className={css.icon}><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M12.5 1.75H3.4A1.9 1.9 0 0 0 1.5 3.65v7.7a1.9 1.9 0 0 0 1.9 1.9H5M5 2v11" />
       <path d="M8.6 5h4.3a1.6 1.6 0 0 1 1.6 1.6v4a1.6 1.6 0 0 1-1.6 1.6h-1.6L8.4 14.4v-2.2A1.6 1.6 0 0 1 7 10.6v-4A1.6 1.6 0 0 1 8.6 5Z" />
       <path d="M9.6 8.6h.05m2.2 0h.05" strokeWidth="1.6" />
-    </> : <path d="M2 5h12l-3-3M14 11H2l3 3" />}
+    </svg></span>
+  }
+  if (kind === 'dsh-smart-titles') {
+    return <span className={css.icon}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12.2 4.5H6.2a2.7 2.7 0 0 0-2.7 2.7v10.6a2.7 2.7 0 0 0 2.7 2.7h10.6a2.7 2.7 0 0 0 2.7-2.7v-5.6" />
+      <path d="M7.5 11.4h6.8" />
+      <path d="M7.5 15.2h4.4" />
+      <path d="M17.6 2.8c.38 2.35 1.25 3.22 3.6 3.6-2.35.38-3.22 1.25-3.6 3.6-.38-2.35-1.25-3.22-3.6-3.6 2.35-.38 3.22-1.25 3.6-3.6Z" />
+    </svg></span>
+  }
+  return <span className={css.icon}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="3" width="6" height="6" rx="1.5" />
+    <rect x="11" y="3" width="6" height="6" rx="1.5" />
+    <rect x="3" y="11" width="6" height="6" rx="1.5" />
+    <path d="M14 11v6M11 14h6" />
   </svg></span>
 }
 
+function curatedTitle(name: Extension, t: PropsLocale<'federatedHarness'>['t']): string {
+  return name === 'dsh-side-chat' ? t('extensions.side') : t('extensions.smartTitles')
+}
+
+export interface ExtensionsPanelProps extends PropsLocale<'federatedHarness'>, ExtensionActions {
+  readonly closeSettings?: () => void
+}
+
 /** Only probe active interfaces while the tab is visible. */
-export function ExtensionsPanel({ t, loadExtensions, openPlugins }: PropsLocale<'federatedHarness'> & ExtensionActions) {
+export function ExtensionsPanel({
+  t,
+  loadExtensions,
+  openPlugins,
+  openPluginBundle,
+  extensionSettings,
+  renderExtensionSettings,
+  closeSettings,
+}: ExtensionsPanelProps) {
   const [profile, setProfile] = useState<Profile>()
   const [problem, setProblem] = useState<string>()
   const [ready, setReady] = useState<Partial<Record<Extension, boolean>>>({})
@@ -32,12 +83,19 @@ export function ExtensionsPanel({ t, loadExtensions, openPlugins }: PropsLocale<
   const [path, setPath] = useState('')
   const [plan, setPlan] = useState<Plan>()
   const [busy, setBusy] = useState<Extension>()
+  const [activeSettings, setActiveSettings] = useState<ActiveSettingsView>()
   const pending = useRef<AbortController>()
   useEffect(() => () => pending.current?.abort(), [])
+
+  const settingsSnapshot = useSyncExternalStore(
+    extensionSettings ? extensionSettings.subscribe : NOOP_SUBSCRIBE,
+    extensionSettings ? extensionSettings.getSnapshot : EMPTY_SNAPSHOT,
+    extensionSettings ? extensionSettings.getSnapshot : EMPTY_SNAPSHOT,
+  )
+
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    setReady({ 'dsh-cc-switch': isCcSwitchReady(window) })
     void (async () => {
       let connected = false
       try {
@@ -46,6 +104,15 @@ export function ExtensionsPanel({ t, loadExtensions, openPlugins }: PropsLocale<
         connected = data?.detected === true && data?.apiVersion === 1
       } catch (error) { /* An absent Side Chat has no status endpoint. */ }
       if (!signal.aborted) setReady(old => ({ ...old, 'dsh-side-chat': connected }))
+    })()
+    void (async () => {
+      let connected = false
+      try {
+        const response = await fetch('/api/smart-titles/settings', { cache: 'no-store', signal })
+        const data = response.ok ? await response.json() : undefined
+        connected = typeof data?.settings?.enabled === 'boolean'
+      } catch (error) { /* An absent Smart Titles plugin has no settings endpoint. */ }
+      if (!signal.aborted) setReady(old => ({ ...old, 'dsh-smart-titles': connected }))
     })()
     void (async () => {
       try {
@@ -57,6 +124,11 @@ export function ExtensionsPanel({ t, loadExtensions, openPlugins }: PropsLocale<
     })()
     return () => controller.abort()
   }, [loadExtensions, revision, t])
+
+  // If a currently open extension settings entry unmounts, return to the list.
+  const openTogetherEntry = activeSettings && renderExtensionSettings
+    ? settingsSnapshot.togetherEntries.get(activeSettings.key)
+    : undefined
 
   function reset() { setEditing(undefined); setPath(''); setPlan(undefined) }
   async function run(name: Extension, work: (signal: AbortSignal) => Promise<void>, write = false) {
@@ -77,24 +149,129 @@ export function ExtensionsPanel({ t, loadExtensions, openPlugins }: PropsLocale<
       if (result === 'restart-required') setNotice({ name: action.name, text: t('extensions.restart') })
     }, true)
   }
+  function openBundleSafe(packageName: string) {
+    if (!openPluginBundle) return
+    try { openPluginBundle(packageName) }
+    catch (error) { setProblem(message(error)) }
+  }
+
+  if (activeSettings && openTogetherEntry && renderExtensionSettings) {
+    const resolvedPackageName = activeSettings.packageName
+      ?? (activeSettings.extension ? findExtension(profile?.bundles ?? [], activeSettings.extension)?.name : undefined)
+      ?? profile?.bundles.find(b => b.name === activeSettings.key)?.name
+    return <div className={css.subview} data-extension-settings={activeSettings.key}>
+      <div className={css.subviewHeader}>
+        <div className={css.subviewLead}>
+          <button
+            type="button"
+            className={css.backButton}
+            aria-label={t('extensions.back')}
+            title={t('extensions.back')}
+            onClick={() => setActiveSettings(undefined)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 3.5 5.5 8 10 12.5" />
+            </svg>
+            <span>{t('settings.tab.extensions')}</span>
+          </button>
+          <span className={css.subviewSep} aria-hidden="true">/</span>
+          <span className={css.subviewTitle}>{openTogetherEntry.label ?? activeSettings.title}</span>
+        </div>
+        {resolvedPackageName && openPluginBundle && (
+          <button
+            type="button"
+            className={css.pluginLinkButton}
+            onClick={() => openBundleSafe(resolvedPackageName)}
+          >
+            <span>{t('extensions.openInPlugins')}</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 3.5h6.5V10" />
+              <path d="M12.5 3.5 5.5 10.5" />
+            </svg>
+          </button>
+        )}
+      </div>
+      <div className={css.subviewBody}>
+        {renderExtensionSettings(activeSettings.key, {
+          host: 'together',
+          back: () => setActiveSettings(undefined),
+          ...(closeSettings ? { closeSettings } : {}),
+        })}
+      </div>
+    </div>
+  }
+
   const locked = busy !== undefined
+  const claimedKeys = new Set<string>()
+  const curatedRows = extensions.map(name => {
+    const bundle = profile && findExtension(profile.bundles, name)
+    const publishedName = publishedPackageName(name)
+    const keyCandidates = [name, bundle?.name, publishedName].filter((v): v is string => Boolean(v))
+    const togetherEntryKey = keyCandidates.find(key => settingsSnapshot.togetherEntries.has(key))
+    for (const candidate of keyCandidates) claimedKeys.add(candidate)
+    const hasOfficialConfig = keyCandidates.some(key => settingsSnapshot.officialBundleConfigs.has(key))
+    const liveReady = ready[name] === true || togetherEntryKey !== undefined
+    return { name, bundle, togetherEntryKey, hasOfficialConfig, liveReady }
+  })
+
+  const customEntries = [...settingsSnapshot.togetherEntries.values()]
+    .filter(entry => !claimedKeys.has(entry.key))
+
   return <div className={css.list}>
     {!profile && !problem && <div role="status">{t('settings.loading')}</div>}
-    {extensions.map(name => {
-      const bundle = profile && findExtension(profile.bundles, name)
+    {curatedRows.map(({ name, bundle, togetherEntryKey, hasOfficialConfig, liveReady }) => {
       const manager = profile?.manager
-      const title = name === 'dsh-side-chat' ? t('extensions.side') : 'CC Switch'
+      const title = curatedTitle(name, t)
       const detail = t(`extensions.${name}`)
-      const state = !profile ? ready[name] ? 'ready' : undefined : !bundle ? 'missing' : bundle.error ? 'error' : !bundle.enabled ? 'disabled' : ready[name] === false ? 'pending' : undefined
+      const state = !profile
+        ? (liveReady ? 'ready' : undefined)
+        : !bundle
+          ? 'missing'
+          : bundle.error
+            ? 'error'
+            : !bundle.enabled
+              ? 'disabled'
+              : ready[name] === false && togetherEntryKey === undefined
+                ? 'pending'
+                : undefined
       const disabled = locked || !!plan || !!editing
+      const canOpenInlineSettings = togetherEntryKey !== undefined && renderExtensionSettings !== undefined
+      const canOpenOfficialSettings = !canOpenInlineSettings && hasOfficialConfig && bundle !== undefined && openPluginBundle !== undefined
+      const canOpenDetails = !canOpenInlineSettings && !canOpenOfficialSettings && bundle !== undefined && openPluginBundle !== undefined
+
       return <div key={name} className={css.item}>
-        <ExtensionIcon name={name} />
+        <ExtensionIcon kind={name} />
         <div className={css.copy} title={[bundle?.name ?? name, bundle?.version, bundle?.source].filter(Boolean).join(' · ')}>
           <div className={css.title}>{title}</div>
           <div className={css.detail} title={detail}>{detail}</div>
         </div>
         <div className={css.controls}>
           {busy === name && <span role="status" className={css.detail}>{t('extensions.busy')}</span>}
+          {canOpenInlineSettings && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => setActiveSettings({
+                key: togetherEntryKey,
+                title,
+                extension: name,
+                ...(bundle?.name ? { packageName: bundle.name } : {}),
+              })}
+            >
+              {t('extensions.settings')}
+            </Button>
+          )}
+          {canOpenOfficialSettings && (
+            <Button size="sm" variant="outline" disabled={disabled} onClick={() => openBundleSafe(bundle.name)}>
+              {t('extensions.settings')}
+            </Button>
+          )}
+          {canOpenDetails && (
+            <Button size="sm" variant="outline" disabled={disabled} onClick={() => openBundleSafe(bundle.name)}>
+              {t('extensions.details')}
+            </Button>
+          )}
           {bundle?.update === 'registry' && !bundle.readOnlyReason && manager?.listVersions && manager.updateBundle &&
             <Button size="sm" variant="outline" disabled={disabled} onClick={() => void run(name, async () => {
               const next = await checkUpdate(manager, name, bundle)
@@ -125,6 +302,37 @@ export function ExtensionsPanel({ t, loadExtensions, openPlugins }: PropsLocale<
         {notice?.name === name && <div className={css.extra} role={notice.error ? 'alert' : 'status'}><span className={notice.error ? css.error : undefined}>{notice.text}</span></div>}
       </div>
     })}
+    {customEntries.length > 0 && renderExtensionSettings && (
+      <>
+        <div className={css.groupTitle}>{t('extensions.customGroup')}</div>
+        {customEntries.map(entry => {
+          const matchedBundle = profile?.bundles.find(b => b.name === entry.key)
+          const title = entry.label ?? entry.key
+          const detail = t('extensions.customDesc')
+          return <div key={entry.key} className={css.item}>
+            <ExtensionIcon kind="custom" />
+            <div className={css.copy} title={entry.key}>
+              <div className={css.title}>{title}</div>
+              <div className={css.detail} title={detail}>{detail}</div>
+            </div>
+            <div className={css.controls}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={locked || !!plan || !!editing}
+                onClick={() => setActiveSettings({
+                  key: entry.key,
+                  title,
+                  ...(matchedBundle?.name ? { packageName: matchedBundle.name } : {}),
+                })}
+              >
+                {t('extensions.settings')}
+              </Button>
+            </div>
+          </div>
+        })}
+      </>
+    )}
     <div className={css.footer}>
       {problem && <span role="alert" className={css.error}>{problem}</span>}
       <Button size="sm" variant="outline" disabled={locked} onClick={() => { reset(); setNotice(undefined); refresh(n => n + 1) }}>{t('extensions.refresh')}</Button>

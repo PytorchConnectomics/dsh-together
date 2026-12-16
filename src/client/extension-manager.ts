@@ -1,10 +1,20 @@
 /** Optional DSH management Remote; each operation resolves the currently mounted services. */
+import type { ReactNode } from 'react'
 import { PLUGIN_PACKAGE_NAME, pluginReleaseSchema, pluginUpdateState } from '../plugin-update-contract.ts'
+import type { ExtensionSettingsSource, TogetherExtensionSettingsOwnerProps } from './extension-settings-contract.ts'
 
-export const extensions = ['dsh-side-chat', 'dsh-cc-switch'] as const
+export const extensions = ['dsh-side-chat', 'dsh-smart-titles'] as const
 export type Extension = typeof extensions[number]
 type Reply<T> = Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>
-const published = { 'dsh-side-chat': '@harness-together/side-chat', 'dsh-cc-switch': '@harness-together/cc-switch' } as const
+const published = {
+  'dsh-side-chat': '@harness-together/side-chat',
+  'dsh-smart-titles': '@harness-together/smart-titles',
+} as const
+
+/** Return the published npm package name for a curated Harness Together extension. */
+export function publishedPackageName(name: Extension): string {
+  return published[name]
+}
 export const OFFICIAL_NPM_REGISTRY = 'https://registry.npmjs.org/'
 const npmRegistry = OFFICIAL_NPM_REGISTRY
 interface Bundle {
@@ -27,6 +37,9 @@ interface Inventory { list(): Reply<{ managementAvailable: boolean }> }
 export interface ExtensionActions {
   loadExtensions?: () => Promise<{ manager: Manager; bundles: Bundle[] }>
   openPlugins?: () => void
+  openPluginBundle?: (packageName: string) => void
+  extensionSettings?: ExtensionSettingsSource
+  renderExtensionSettings?: (entryKey: string, owner: TogetherExtensionSettingsOwnerProps) => ReactNode
 }
 async function unwrap<T>(answer: Reply<T>) {
   const result = await answer

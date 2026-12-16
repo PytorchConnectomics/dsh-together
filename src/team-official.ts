@@ -64,9 +64,10 @@ export interface MemberSubagents {
   interrupt(target: SessionId, authority: { kind: 'ancestor'; agent: Agent }): void
   registerProvider(provider: {
     name: string
-    capabilities: { agentOptions: boolean; agentPreset: boolean; cwd: boolean; outputSchema: boolean; depthLimit: boolean }
+    capabilities: { agentOptions: boolean; agentPreset: boolean; cwd?: boolean; outputSchema: boolean; depthLimit: boolean }
     inheritsParentContext: boolean
-    prepareContinuable(request: MemberPreparation): Promise<Record<string, never>>
+    continuable: true
+    prepareContinuable?(request: MemberPreparation): Promise<Record<string, never>>
   }): () => void
   startActivation(spec: MemberActivation & ({ request: MemberActivationRequest } | (MemberActivationRequest & { name: string }))):
     Promise<{ childId: SessionId; name?: string }>

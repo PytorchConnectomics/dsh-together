@@ -250,7 +250,7 @@ class FakeSubagents extends Service {
     spec.signal.throwIfAborted()
     const childId = SessionId(`member-${this.requests.indexOf(spec) + 1}`)
     const { parent } = 'request' in spec ? spec.request : spec
-    await this.provider?.prepareContinuable({ sessionId: childId, parent, cwd: '/workspace', signal: spec.signal })
+    await this.provider?.prepareContinuable?.({ sessionId: childId, parent, cwd: '/workspace', signal: spec.signal })
     await this.afterPrepare?.(childId)
     return { childId }
   }
@@ -703,5 +703,75 @@ describe('task-only configured member requests', () => {
     adapter.attemptTool = false
     await Array.fromAsync(f.llm.stream({ ...original, sessionId: f.parent.id }))
     expect(adapter.captured.at(-1)?.tools).toEqual(original.tools)
+  })
+
+  it('registers with continuable: true and launches/resumes configured members under DSH 0.3.0+ without prepareContinuable', async () => {
+    const f = await fixture()
+    expect(f.subagents.provider?.continuable).toBe(true)
+    expect(typeof f.subagents.provider?.prepareContinuable).toBe('function')
+
+    // Simulate DSH 0.3.0 startLocal: does NOT call prepareContinuable, appends
+    // subagent/descriptor before agent/created, then delivers the initial task
+    // wrapped by createAgentMessage (source.kind = 'agent-message', sender prefix in content[0]).
+    let createdChild: (ReturnType<typeof testAgent> & { model: { select: ReturnType<typeof vi.fn> } }) | undefined
+    vi.spyOn(f.subagents, 'startActivation').mockImplementation(async spec => {
+      const childId = SessionId('member-v030')
+      const { parent, prompt } = 'request' in spec ? spec.request : spec
+      const session = Session.create(childId, undefined, {
+        ...parent.session.header,
+        id: childId,
+        parentSession: parent.id,
+        delegationDepth: (parent.session.header.delegationDepth ?? 0) + 1,
+      })
+      session.append('subagent/descriptor' as never, { mode: 'continuable', provider: 'federated-member', label: spec.label } as never)
+      const child = { ...testAgent(f.ctx, session), model: { select: vi.fn() } }
+      f.agents.agents.set(childId, child)
+      createdChild = child
+      await f.ctx.serial(child.ctx, 'agent/created', { agent: child, source: 'create' })
+      session.append('user/message', createUserMessage({
+        source: { kind: 'agent-message', form: 'relay', senderSessionId: parent.id } as never,
+        content: [
+          { type: 'text', text: 'Agent lead sent a message: ' },
+          ...prompt,
+          { type: 'text', text: 'Your final answer is delivered automatically if your parent is still online.' },
+        ],
+      }), { surfaceOp: 'append' })
+      return { childId, name: 'name' in spec ? spec.name : undefined }
+    })
+
+    const launched = await f.members.spawn(f.parent, role.id, 'Audit DSH 0.3.0 subagent launch', new AbortController().signal)
+    expect(launched.id).toBe(SessionId('member-v030'))
+    expect(createdChild).toBeDefined()
+    expect(createdChild!.model.select).toHaveBeenCalledWith({ provider: 'federated-member:member-v030', model: role.model })
+    expect(f.members.permissionModeOf(createdChild!)).toBe(role.permissionMode)
+
+    // Cold resume recovers the exact snapshot & stripped task from the DSH 0.3.0 agent-message log.
+    const recovered = loggedMemberSnapshot(createdChild!.session)
+    expect(recovered?.member.id).toBe(role.id)
+    expect(recovered?.member.model).toBe(role.model)
+
+    // Simulate unloading the child agent before cold resume.
+    await createdChild!.ctx.fiber.dispose()
+    const reopened = {
+      ...testAgent(f.ctx, Session.create(createdChild!.id, structuredClone(createdChild!.session.snapshotEvents()), createdChild!.session.header)),
+      model: { select: vi.fn() },
+    }
+    f.agents.agents.set(reopened.id, reopened)
+    await f.ctx.serial(reopened.ctx, 'agent/created', { agent: reopened, source: 'resume' })
+    expect(reopened.model.select).toHaveBeenCalledWith({ provider: 'federated-member:member-v030', model: role.model })
+
+    // Unauthorized direct creation of federated-member without spawn_team_member is still rejected.
+    const rogueId = SessionId('rogue-v030')
+    const rogueSession = Session.create(rogueId, undefined, {
+      ...f.parent.session.header,
+      id: rogueId,
+      parentSession: f.parent.id,
+      delegationDepth: 1,
+    })
+    rogueSession.append('subagent/descriptor' as never, { mode: 'continuable', provider: 'federated-member', label: 'rogue' } as never)
+    const rogue = testAgent(f.ctx, rogueSession)
+    f.agents.agents.set(rogueId, rogue)
+    await expect(f.ctx.serial(rogue.ctx, 'agent/created', { agent: rogue, source: 'create' }))
+      .rejects.toThrow('no recoverable launch snapshot')
   })
 })

@@ -743,14 +743,64 @@ describe('DshTurnProjector', () => {
 })
 
 describe('rewriteCodexCitations', () => {
-  it('turns citation directives and local-path links into inline-code mentions', () => {
+  it('rewrites Codex directives while preserving native DSH absolute file links', () => {
     expect(rewriteCodexCitations('See :codex-file-citation{path="/w/a.ts" purpose="source"}.')).toBe('See `/w/a.ts`.')
-    expect(rewriteCodexCitations('Read [a.html](/Users/x/a.html) now')).toBe('Read `/Users/x/a.html` now')
+    expect(rewriteCodexCitations('::browser-complete{title="检查了桌面窗口状态"}\n继续说明')).toBe('检查了桌面窗口状态\n继续说明')
+    expect(rewriteCodexCitations('Read [a.html](/Users/x/a.html) now')).toBe('Read [a.html](/Users/x/a.html) now')
   })
 
-  it('leaves images and remote links untouched', () => {
+  it('normalizes Antigravity file:// links, line ranges, images, and sandbox /work paths', () => {
+    const exists = (p: string) => p === '/Users/skzhang/robot-demo/app.py'
+    expect(
+      rewriteCodexCitations('See [app.py](file:///Users/skzhang/robot-demo/app.py#L10-L20) and [`notes.md`](file:///Users/skzhang/My%20Notes.md#L5).'),
+    ).toBe('See [app.py](/Users/skzhang/robot-demo/app.py#L10-L20) and [`notes.md`](/Users/skzhang/My%20Notes.md#L5).')
+
+    expect(
+      rewriteCodexCitations(
+        '- [README.md](file:///work/README.md)\n- [app.py](file:///work/app.py#L12-L20)',
+        { workspaceCwd: '/Users/skzhang/robot-demo', exists },
+      ),
+    ).toBe('- [README.md](README.md)\n- [app.py](app.py#L12-L20)')
+
+    // When /work exists and is the actual workspace, keep /work paths intact.
+    expect(
+      rewriteCodexCitations('[app.py](file:///work/app.py)', { workspaceCwd: '/work', exists: () => true }),
+    ).toBe('[app.py](/work/app.py)')
+
+    // Windows file:///C:/ and localhost forms + file:// images.
+    expect(rewriteCodexCitations('[win](file:///C:/work/a.ts#L3) and [win2](file:///C%3A/work/b.ts:7)')).toBe(
+      '[win](C:/work/a.ts#L3) and [win2](C:/work/b.ts#L7)',
+    )
+    expect(rewriteCodexCitations('[loc](file://localhost/tmp/a.ts#L2)')).toBe('[loc](/tmp/a.ts#L2)')
+    expect(rewriteCodexCitations('![shot](file:///Users/x/a.png)')).toBe('![shot](/Users/x/a.png)')
+    expect(rewriteCodexCitations('[![shot](file:///Users/x/a.png)](file:///Users/x/a.png)')).toBe(
+      '[![shot](/Users/x/a.png)](/Users/x/a.png)',
+    )
+  })
+
+  it('normalizes cross-harness IDE schemes, :line suffixes, and non-standard line fragments', () => {
+    expect(rewriteCodexCitations('[自动触发](plugins/dsh-genui/src/summary/host.ts:148)')).toBe(
+      '[自动触发](plugins/dsh-genui/src/summary/host.ts#L148)',
+    )
+    expect(rewriteCodexCitations('[root](app.py:42) [range](src/a.ts:10-20) [col](src/b.ts:10:5)')).toBe(
+      '[root](app.py#L42) [range](src/a.ts#L10-L20) [col](src/b.ts#L10)',
+    )
+    expect(rewriteCodexCitations('[a](src/a.ts#L10-20) [b](src/b.ts#L10C4-L20C8) [c](src/c.ts#15) [d](src/d.ts#L0)')).toBe(
+      '[a](src/a.ts#L10-L20) [b](src/b.ts#L10-L20) [c](src/c.ts#L15) [d](src/d.ts)',
+    )
+    expect(rewriteCodexCitations('[vsc](vscode://file/Users/x/a.ts:12:3) [cur](cursor://file/C:/work/b.ts:9)')).toBe(
+      '[vsc](/Users/x/a.ts#L12) [cur](C:/work/b.ts#L9)',
+    )
+  })
+
+  it('leaves images, remote links, heading anchors, and code blocks untouched', () => {
     expect(rewriteCodexCitations('![shot](/Users/x/a.png)')).toBe('![shot](/Users/x/a.png)')
-    expect(rewriteCodexCitations('[docs](https://example.com)')).toBe('[docs](https://example.com)')
+    expect(rewriteCodexCitations('[docs](https://example.com:8080/a#L10-20)')).toBe('[docs](https://example.com:8080/a#L10-20)')
+    expect(rewriteCodexCitations('[mail](mailto:a@b.com) [sec](README.md#安装) [top](#intro)')).toBe(
+      '[mail](mailto:a@b.com) [sec](README.md#安装) [top](#intro)',
+    )
+    const withCode = 'Use `[a.py](file:///work/a.py)` in docs:\n```md\n[a.py](file:///work/a.py)\n::browser-complete{title="raw"}\n```'
+    expect(rewriteCodexCitations(withCode, { workspaceCwd: '/Users/x/proj', exists: () => false })).toBe(withCode)
   })
 })
 

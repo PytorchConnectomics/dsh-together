@@ -227,7 +227,7 @@ describe('Harness settings interactions', () => {
     return element
   }
 
-  async function render(catalogs: Pick<Parameters<typeof HarnessSettingsPage>[0], 'subscribeReviewCatalog' | 'subscribeNativeCatalog' | 'loadExtensions' | 'openPlugins'> = {}) {
+  async function render(catalogs: Pick<Parameters<typeof HarnessSettingsPage>[0], 'close' | 'renderSlot' | 'subscribeReviewCatalog' | 'subscribeNativeCatalog' | 'loadExtensions' | 'openPlugins' | 'openPluginBundle' | 'extensionSettings' | 'renderExtensionSettings'> = {}) {
     await act(async () => { root.render(createElement(HarnessSettingsPage, {
       t: (key: string) => zh[key as keyof typeof zh] ?? key, loadModels, loadQuota: readQuota, loadRuntime, loadDshModels, ...catalogs,
     })) })
@@ -1612,16 +1612,91 @@ describe('Harness settings interactions', () => {
   })
 
   it('keeps live connectivity visible when management is unavailable', async () => {
-    Object.assign(window, { __dshCcSwitchReady: true })
-    try {
-      await render({ loadExtensions: async () => { throw new Error('denied') } })
-      await tab('扩展功能')
-      const panel = find<HTMLElement>('[id$="-extensions-panel"]')
-      expect(panel.textContent).toContain('已连接')
-      expect(panel.querySelectorAll('[role="alert"]')).toHaveLength(1)
-      expect(panel.textContent).toContain('denied')
-      expect(panel.textContent).not.toContain('未安装')
-    } finally { Reflect.deleteProperty(window, '__dshCcSwitchReady') }
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/dsh-side-chat/api/together-status') {
+        return new Response(JSON.stringify({ detected: true, apiVersion: 1 }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return originalFetch(input, init)
+    }))
+    await render({ loadExtensions: async () => { throw new Error('denied') } })
+    await tab('扩展功能')
+    const panel = find<HTMLElement>('[id$="-extensions-panel"]')
+    expect(panel.textContent).toContain('已连接')
+    expect(panel.textContent).toContain('智能标题')
+    expect(panel.textContent).not.toContain('CC Switch')
+    expect(panel.querySelectorAll('[role="alert"]')).toHaveLength(1)
+    expect(panel.textContent).toContain('denied')
+    expect(panel.textContent).not.toContain('未安装')
+  })
+
+  it('hosts registered extension settings in-place and falls back to Plugin Manager detail links', async () => {
+    const close = vi.fn()
+    const openPluginBundle = vi.fn()
+    const manager = { listBundles: async () => ({ ok: true as const, value: [] }) }
+    const snapshot = {
+      togetherEntries: new Map([
+        ['dsh-side-chat', { key: 'dsh-side-chat', label: '侧边对话' }],
+        ['custom-ext', { key: 'custom-ext', label: '自定义扩展' }],
+      ]),
+      officialBundleConfigs: new Set(['dsh-smart-titles']),
+    }
+    const extensionSettings = {
+      getSnapshot: () => snapshot,
+      subscribe: () => () => {},
+    }
+    const renderSlot = vi.fn((slotName: string, owner: { host: string; back: () => void }, opts?: { entryKey?: string }) =>
+      createElement('div', { 'data-rendered-slot': `${slotName}:${opts?.entryKey}:${owner.host}` }, `Settings for ${opts?.entryKey}`),
+    )
+    await render({
+      close,
+      openPluginBundle,
+      extensionSettings,
+      renderSlot,
+      loadExtensions: async () => ({
+        manager,
+        bundles: [
+          { name: '@harness-together/side-chat', enabled: true, version: '0.1.1' },
+          { name: 'dsh-smart-titles', enabled: true, version: '0.1.0', source: 'link:/dev/smart-titles' },
+        ],
+      }),
+    })
+    await tab('扩展功能')
+    const panel = find<HTMLElement>('[id$="-extensions-panel"]')
+    expect(panel.textContent).toContain('侧边对话')
+    expect(panel.textContent).toContain('智能标题')
+    expect(panel.textContent).toContain('自定义扩展')
+    expect(panel.textContent).not.toContain('CC Switch')
+
+    // Click Side Chat's Settings button -> opens in-place subview
+    const settingsButtons = [...panel.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === '设置')
+    expect(settingsButtons).toHaveLength(3)
+    await click(settingsButtons[0]!)
+    expect(panel.querySelector('[data-extension-settings="dsh-side-chat"]')).not.toBeNull()
+    expect(panel.textContent).toContain('Settings for dsh-side-chat')
+    expect(renderSlot).toHaveBeenCalledWith(
+      'federated-harness.extension.settings',
+      expect.objectContaining({ host: 'together', closeSettings: close }),
+      { entryKey: 'dsh-side-chat' },
+    )
+
+    // Jump from subview header directly to Plugin Manager detail page
+    const openInPlugins = [...panel.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === '在插件页中打开')!
+    await click(openInPlugins)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(openPluginBundle).toHaveBeenCalledWith('@harness-together/side-chat')
+
+    // Go back to Extensions list
+    const backBtn = [...panel.querySelectorAll<HTMLButtonElement>('button')].find(b => b.getAttribute('aria-label') === '返回扩展列表')!
+    await click(backBtn)
+    expect(panel.querySelector('[data-extension-settings]')).toBeNull()
+
+    // Click Smart Titles's Settings button (only registered on official plugins.bundle.config) -> jumps to Plugin Manager detail
+    const smartTitlesSettings = [...panel.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === '设置')[1]!
+    await click(smartTitlesSettings)
+    expect(close).toHaveBeenCalledTimes(2)
+    expect(openPluginBundle).toHaveBeenCalledWith('dsh-smart-titles')
   })
 
   it('previews the exact local extension before explicit installation', async () => {

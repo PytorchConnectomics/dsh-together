@@ -38,7 +38,7 @@ function toolParameters(schema: z.ZodType): Record<string, unknown> {
 
 /** Plugin-owned routing for official managed children; no independent child lifecycle. */
 export class ConfiguredMembers {
-  private readonly pending = new Map<Agent, { root: Agent; snapshot: TeamMemberSnapshot }>()
+  private readonly pending = new Map<Agent, { root: Agent; snapshot: TeamMemberSnapshot; claimedBy?: SessionId }>()
   private readonly prepared = new Map<SessionId, TeamMemberSnapshot>()
   private readonly snapshots = new WeakMap<Agent, TeamMemberSnapshot>()
   private readonly locks = new Map<Agent, Promise<void>>()
@@ -64,12 +64,16 @@ export class ConfiguredMembers {
     disposers.push(subagents.registerProvider({
       name: TEAM_PROVIDER,
       inheritsParentContext: false,
+      continuable: true,
       capabilities: { agentOptions: false, agentPreset: false, cwd: false, outputSchema: false, depthLimit: true },
       prepareContinuable: async request => {
         request.signal.throwIfAborted()
-        const snapshot = this.pending.get(request.parent)?.snapshot
-        if (snapshot === undefined) throw new Error('Use spawn_team_member with a configured member id to start this backend.')
-        this.prepared.set(request.sessionId, snapshot)
+        const pending = this.pending.get(request.parent)
+        if (pending === undefined || (pending.claimedBy !== undefined && pending.claimedBy !== request.sessionId)) {
+          throw new Error('Use spawn_team_member with a configured member id to start this backend.')
+        }
+        pending.claimedBy = request.sessionId
+        this.prepared.set(request.sessionId, pending.snapshot)
         return {}
       },
     }))
@@ -283,7 +287,15 @@ export class ConfiguredMembers {
       && !ownEvents.some(event => event.type === 'turn/start')
     if (newlyDelegated && this.snapshot(parent) !== undefined && !this.canDelegate(parent)) throw new Error('Further delegation is disabled for this parent member.')
     const prepared = this.prepared.get(agent.id)
-    const snapshot = prepared ?? loggedMemberSnapshot(agent.session)
+    let freshLaunch = prepared
+    if (freshLaunch === undefined && newlyDelegated && isFederatedMember(agent.session)) {
+      const pending = this.pending.get(parent)
+      if (pending !== undefined && (pending.claimedBy === undefined || pending.claimedBy === agent.id)) {
+        pending.claimedBy = agent.id
+        freshLaunch = pending.snapshot
+      }
+    }
+    const snapshot = freshLaunch ?? loggedMemberSnapshot(agent.session)
     if (snapshot === undefined) {
       if (isFederatedMember(agent.session)) throw new Error('Configured child has no recoverable launch snapshot.')
       return
@@ -294,8 +306,8 @@ export class ConfiguredMembers {
     if (snapshot.contextMode === 'task-only') {
       taskOnlyRoute(member)
       this.requireTaskOnlyGuard()
-      if (prepared !== undefined) applyMemberPermission(agent, 'read-only')
-    } else if (prepared !== undefined) applyMemberPermission(agent, prepared.member.permissionMode)
+      if (freshLaunch !== undefined) applyMemberPermission(agent, 'read-only')
+    } else if (freshLaunch !== undefined) applyMemberPermission(agent, freshLaunch.member.permissionMode)
     const provider = member.harness === 'dsh' ? member.provider! : `${TEAM_PROVIDER}:${agent.id}`
     if (member.harness !== 'dsh') {
       const adapter = new TeamHarnessAdapter(

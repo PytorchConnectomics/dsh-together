@@ -1,7 +1,8 @@
 import { ExtensionsPanel } from './ExtensionsPanel.tsx'
 import type { ExtensionActions } from './extension-manager.ts'
+import { TOGETHER_EXTENSION_SETTINGS_SLOT, type TogetherExtensionSettingsOwnerProps } from './extension-settings-contract.ts'
 /** Tabbed Harness settings on one row anatomy and the host's own controls. */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { IconSettingsOutlineRegular, IconSlidersTwoOutlineRegular, SegmentedTabs, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
@@ -22,6 +23,12 @@ import css from './HarnessSettings.module.css'
 import rows from './SettingsRows.module.css'
 
 interface Props extends PropsLocale<'federatedHarness'>, ExtensionActions {
+  readonly close?: () => void
+  readonly renderSlot?: (
+    name: typeof TOGETHER_EXTENSION_SETTINGS_SLOT,
+    owner: TogetherExtensionSettingsOwnerProps,
+    options?: { readonly entryKey?: string },
+  ) => ReactNode
   readonly loadModels: HarnessModelLoader
   readonly loadQuota: HarnessQuotaLoader
   readonly loadRuntime: HarnessRuntimeLoader
@@ -71,7 +78,34 @@ function useStableScroller(active: Tab) {
  * @param props Locale and the same catalog and quota loaders used by the conversation selector.
  * @returns The tab strip and the open tab's settings panel.
  */
-export function HarnessSettingsPage({ t, loadExtensions, openPlugins, loadModels, loadQuota, loadRuntime, loadDshModels, subscribeReviewCatalog, subscribeNativeCatalog }: Props) {
+export function HarnessSettingsPage({
+  t,
+  close,
+  renderSlot,
+  loadExtensions,
+  openPlugins,
+  openPluginBundle,
+  extensionSettings,
+  renderExtensionSettings,
+  loadModels,
+  loadQuota,
+  loadRuntime,
+  loadDshModels,
+  subscribeReviewCatalog,
+  subscribeNativeCatalog,
+}: Props) {
+  const openPluginsWithClose = openPlugins
+    ? () => { close?.(); openPlugins() }
+    : undefined
+  const openPluginBundleWithClose = openPluginBundle
+    ? (packageName: string) => { close?.(); openPluginBundle(packageName) }
+    : undefined
+  const resolvedRenderExtensionSettings = renderExtensionSettings ?? (
+    renderSlot
+      ? (entryKey: string, owner: TogetherExtensionSettingsOwnerProps) =>
+        renderSlot(TOGETHER_EXTENSION_SETTINGS_SLOT, owner, { entryKey })
+      : undefined
+  )
   const id = useId()
   const [active, setActive] = useState<Tab>('general')
   const model = useHarnessSettings()
@@ -108,7 +142,15 @@ export function HarnessSettingsPage({ t, loadExtensions, openPlugins, loadModels
         <div className={css.pages}>
           {active === 'extensions' && <div role="tabpanel" className={css.panel}
             id={`${id}-extensions-panel`} aria-labelledby={`${id}-extensions-tab`}>
-            <ExtensionsPanel t={t} {...(loadExtensions && { loadExtensions })} {...(openPlugins && { openPlugins })} />
+            <ExtensionsPanel
+              t={t}
+              {...(loadExtensions && { loadExtensions })}
+              {...(openPluginsWithClose && { openPlugins: openPluginsWithClose })}
+              {...(openPluginBundleWithClose && { openPluginBundle: openPluginBundleWithClose })}
+              {...(extensionSettings && { extensionSettings })}
+              {...(resolvedRenderExtensionSettings && { renderExtensionSettings: resolvedRenderExtensionSettings })}
+              {...(close && { closeSettings: close })}
+            />
           </div>}
           <div role="tabpanel" className={css.panel} hidden={active !== 'general'}
             id={`${id}-general-panel`} aria-labelledby={`${id}-general-tab`}>

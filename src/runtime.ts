@@ -1512,6 +1512,7 @@ export class FederatedHarnessRuntime extends Service {
       state.selected.model ?? `${harness}:native`,
       {
         ...(state.selected.effort === undefined ? {} : { effort: state.selected.effort }),
+        workspaceCwd: cwd,
         emitFrame,
         nextRevision,
         nativeTasks: new PersistedNativeTasks(handoffDirectory, harness, () => nativeTaskSource,
@@ -1898,7 +1899,13 @@ export class FederatedHarnessRuntime extends Service {
     const lastAssistant = options.messages.findLastIndex(message => message.role === 'assistant')
     const messages = options.messages.slice(lastAssistant + 1).filter((message): message is UserMessage => message.role === 'user' && message.source !== undefined)
     const modelMessages = messages.map(message => this.modelInput(message))
-    const prompt = modelMessages.map(message => stripMemberSnapshot(message.content.filter(block => block.type === 'text').map(block => block.text).join('\n'))).join('\n\n')
+    const prompt = modelMessages
+      .map(message => message.content
+        .filter(block => block.type === 'text')
+        .map(block => stripMemberSnapshot(block.text))
+        .filter(text => text.length > 0)
+        .join('\n'))
+      .join('\n\n')
     const state = await this.state.read(agent.session)
     const binding = state.bindings[harness]
     let nativeTaskSource = binding?.nativeSessionId

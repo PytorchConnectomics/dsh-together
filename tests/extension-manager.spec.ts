@@ -50,7 +50,7 @@ it('rejects implicit npm installs and checks local metadata before installing di
   const signal = new AbortController().signal
   await expect(inspectLocal(manager, name, name, signal)).rejects.toThrow('absolute-path')
   expect(inspect).not.toHaveBeenCalled()
-  await expect(inspectLocal(manager, 'dsh-cc-switch', '/chat', signal)).rejects.toThrow('dsh-cc-switch')
+  await expect(inspectLocal(manager, 'dsh-smart-titles', '/chat', signal)).rejects.toThrow('dsh-smart-titles')
   const plan = await inspectLocal(manager, name, '/chat', signal)
   expect(installBundle).not.toHaveBeenCalled()
   await applyExtension(async () => ({ manager, bundles: [] }), plan)

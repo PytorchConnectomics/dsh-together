@@ -4,8 +4,8 @@ import type { SessionEvent, SessionHeader, SessionLogOffset } from '@deepseek-ai
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { ZodType } from 'zod'
 import { z } from 'zod'
-import { memberSnapshotFromTask, TEAM_PROVIDER } from './team-settings.ts'
-import { memberLaunchInput } from './team-launch-log.ts'
+import { TEAM_PROVIDER } from './team-settings.ts'
+import { memberLaunchFromMessage, memberLaunchInput } from './team-launch-log.ts'
 import type { FederatedSessionState } from './contracts.ts'
 import type {
   HarnessId,
@@ -249,8 +249,7 @@ export function createFederatedHarnessProjectionDefinition(
         if (event.type === 'turn/end') return { ...state, awaitingMember: undefined }
         const input = memberLaunchInput(event, state.awaitingMember === 'queued')
         if (input !== undefined) {
-          const first = input.content[0]
-          const snapshot = first?.type === 'text' ? memberSnapshotFromTask(first.text) : undefined
+          const snapshot = memberLaunchFromMessage(input)?.snapshot
           if (snapshot === undefined) return { ...state, awaitingMember: undefined }
           const { harness, model, effort } = snapshot.member
           return { ...state, awaitingMember: undefined, routeCommitted: true, selected: {

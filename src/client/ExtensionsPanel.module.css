@@ -28,6 +28,110 @@
 .controls, .footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .footer { padding: 8px; }
 .path { display: block; box-sizing: border-box; width: 100%; margin: 4px 0 8px; }
+.groupTitle {
+  margin: 12px 8px 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+.subview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.subviewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.subviewLead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.backButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 26px;
+  padding: 0 6px 0 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.backButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.backButton:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+.backButton:focus-visible,
+.pluginLinkButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.subviewSep {
+  flex: none;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--dsw-alias-label-quaternary, var(--dsw-alias-border-l3));
+  user-select: none;
+}
+.subviewTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 26px;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 2px;
+}
+.pluginLinkButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 26px;
+  padding: 0 7px;
+  margin-right: -7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.pluginLinkButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.pluginLinkButton:active {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+.subviewBody {
+  min-width: 0;
+}
 @container (max-width: 380px) {
   .detail { white-space: normal; }
   .controls { grid-column: 2 / -1; }

@@ -211,7 +211,7 @@ dsh plugin --profile web add dsh-harness-together
 
 可选的独立插件 `dsh-cc-switch` 在 **设置 → CC Switch** 中切换宿主机的 Codex 或 Claude Code 直连配置，影响所有共用该配置的对话。Together 不依赖它。切换时若对应引擎有任务、待续接输出或探测，Together 会拒绝切换；空闲时会释放旧连接并清除该引擎的模型和额度缓存。在 CC Switch 中直接切换不会中断旧任务；插件联动时，Together 在下一次原生任务或模型查询前核对当前配置，变化后先释放旧连接。其他宿主进程和外部终端需要单独检查。
 
-在 **设置 → 智能体引擎 → 扩展功能** 查看 Side Chat 和 CC Switch 的状态，可直接启停插件，从 npm 检查并确认安装 `@harness-together/side-chat` 或 `@harness-together/cc-switch`（仅 Apple Silicon Mac），也可选择可信本地目录。安装后需手动启用。仅对 DSH 标为可更新的注册表安装提供稳定版更新；本地链接请更新原目录。两个扩展均非必需。兼容的 `dsh-side-chat` 仅为已关联的侧边对话提供主对话记录。可在「交接与工具」关闭 `main_session_records`，也可在提示词设置中为指定引擎关闭 `side-chat:assistant`。
+在 **设置 → 智能体引擎 → 扩展功能** 查看侧边对话（Side Chat）和智能标题（Smart Titles）的状态，可直接启停插件、在面板内打开扩展设置，从 npm 检查并确认安装 `@harness-together/side-chat` 或 `@harness-together/smart-titles`，也可选择可信本地目录。安装后需手动启用。仅对 DSH 标为可更新的注册表安装提供稳定版更新；本地链接请更新原目录。两个扩展均非必需。兼容的 `dsh-side-chat` 仅为已关联的侧边对话提供主对话记录。可在「交接与工具」关闭 `main_session_records`，也可在提示词设置中为指定引擎关闭 `side-chat:assistant`。
 
 ### 第三步：在对话中随时切换
 像平时一样发起对话，想换引擎时点开右下角模型选择器（或输入 `/harness`），选好目标引擎与模型，在**同一条对话**里发送下一条消息即可接力。

@@ -1,4 +1,5 @@
 import { listExtensions } from './extension-manager.ts'
+import { createExtensionSettingsSource, TOGETHER_EXTENSION_SETTINGS_SLOT } from './extension-settings-contract.ts'
 import type { NativeQuota } from '../native-quota.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -394,13 +395,39 @@ export function apply(ctx: ClientContext): void {
       if (!layout || typeof layout !== 'object' || !('selectPanel' in layout) || typeof layout.selectPanel !== 'function') throw new Error('layout.selectPanel')
       layout.selectPanel('plugins')
     }
+    const openPluginBundle = (packageName: string) => {
+      const navigation: unknown = scope.get('pluginNavigation' as never)
+      if (navigation && typeof navigation === 'object' && 'openBundle' in navigation && typeof navigation.openBundle === 'function') {
+        navigation.openBundle(packageName)
+        return
+      }
+      openPlugins()
+    }
+    const extensionSettings = createExtensionSettingsSource(
+      scope.slots as Parameters<typeof createExtensionSettingsSource>[0],
+      scope.locale as Parameters<typeof createExtensionSettingsSource>[1],
+    )
     scope.slots.inject('settings.section' as never, () => scope.slots.register({
       name: 'settings.section',
       id: 'federated-harness',
       order: 30,
       label: () => t('perm.nav'),
       locale: NS,
-      inject: () => ({ loadExtensions, openPlugins, loadModels, loadQuota, loadRuntime, subscribeReviewCatalog, subscribeNativeCatalog: nativeCatalogEvents.subscribe, loadDshModels: () => fetchDshModelCatalog(scope as unknown as Parameters<typeof fetchDshModelCatalog>[0]) }),
+      children: {
+        [TOGETHER_EXTENSION_SETTINGS_SLOT]: { kind: 'keyed', scope: 'root' },
+      },
+      inject: () => ({
+        loadExtensions,
+        openPlugins,
+        openPluginBundle,
+        extensionSettings,
+        loadModels,
+        loadQuota,
+        loadRuntime,
+        subscribeReviewCatalog,
+        subscribeNativeCatalog: nativeCatalogEvents.subscribe,
+        loadDshModels: () => fetchDshModelCatalog(scope as unknown as Parameters<typeof fetchDshModelCatalog>[0]),
+      }),
     } as never, HarnessSettingsPage as never))
   })
 }
