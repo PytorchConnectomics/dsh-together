@@ -428,6 +428,12 @@ function sharedDisplayToolNames(
   ])
 }
 
+/** Registration options for extension-contributed always-available DSH tools. */
+export interface AlwaysSharedToolsOptions {
+  /** Optional per-turn predicate deciding whether the tool is injected for a given Agent. */
+  readonly when?: (agent: Agent) => boolean
+}
+
 /** Federated Harness controller mounted once in the DSH Host. */
 interface SharedToolTurn {
   readonly lease: SharedToolLease
@@ -493,6 +499,74 @@ export class FederatedHarnessRuntime extends Service {
     return this.withAccount(provider.info.id, () => provider.runTurn(request))
   }
   private readonly providers = new Map<ExternalHarnessId, HarnessProvider>()
+  private readonly alwaysSharedTools = new Set<{
+    readonly tools: ReadonlySet<string>
+    readonly when?: (agent: Agent) => boolean
+  }>()
+
+  /**
+   * Register DSH tool names to be automatically shared (always available) to external
+   * harnesses while the owning plugin is active. Returns a disposer to unregister them.
+   * @param tools - Bare DSH tool names as registered in `ctx.tools`.
+   * @param options - Optional per-agent predicate for turn-level filtering.
+   * @returns Disposer that removes this registration.
+   */
+  registerAlwaysSharedTools(
+    tools: readonly string[],
+    options?: AlwaysSharedToolsOptions,
+  ): () => void {
+    const normalized = new Set(tools.map(name => name.trim()).filter(Boolean))
+    if (normalized.size === 0) return () => {}
+    const entry = options?.when === undefined
+      ? { tools: normalized }
+      : { tools: normalized, when: options.when }
+    this.alwaysSharedTools.add(entry)
+    return () => {
+      this.alwaysSharedTools.delete(entry)
+    }
+  }
+
+  /**
+   * List extension-registered always-shared DSH tool names.
+   * Without `agent`, returns every registered tool (for the Settings catalog);
+   * with `agent`, evaluates each registration's optional `when` predicate.
+   * @param agent - Optional executing Agent for turn-level filtering.
+   * @returns Deduplicated bare DSH tool names.
+   */
+  listAlwaysSharedTools(agent?: Agent): readonly string[] {
+    const names = new Set<string>()
+    for (const entry of this.alwaysSharedTools) {
+      if (agent !== undefined && entry.when !== undefined) {
+        try {
+          if (!entry.when(agent)) continue
+        } catch (error: unknown) {
+          this.ctx.logger.debug('federated-harness: always-shared tool predicate failed: %s', String(error))
+          continue
+        }
+      }
+      for (const name of entry.tools) names.add(name)
+    }
+    return [...names]
+  }
+
+  /**
+   * Check whether a DSH tool is currently registered as always-shared.
+   * @param toolName - Bare DSH tool name.
+   * @param agent - Optional executing Agent for predicate evaluation.
+   * @returns True when an active registration admits this tool.
+   */
+  isAlwaysSharedTool(toolName: string, agent?: Agent): boolean {
+    for (const entry of this.alwaysSharedTools) {
+      if (!entry.tools.has(toolName)) continue
+      if (agent === undefined || entry.when === undefined) return true
+      try {
+        if (entry.when(agent)) return true
+      } catch (error: unknown) {
+        this.ctx.logger.debug('federated-harness: always-shared tool predicate failed: %s', String(error))
+      }
+    }
+    return false
+  }
 
   /**
    * @param sessionId - projected child session id.
@@ -1494,12 +1568,12 @@ export class FederatedHarnessRuntime extends Service {
       harness,
       ...(codexSessionsRoot === undefined ? {} : { codexSessionsRoot }),
       sharedReceipts: new SharedToolReceipts(handoffDirectory, String(payload.agent.session.id), payload.turn),
-      sharedToolNames: sharedDisplayToolNames(turnSettings),
+      sharedToolNames: sharedDisplayToolNames(turnSettings, toolTurn.lease.publishedTools),
     })
     const sessionKey = String(payload.agent.session.id)
     let nativeTaskSource = binding?.nativeSessionId
     const sharedEvents = new SharedToolEventMapper(harness,
-      sharedDisplayToolNames(turnSettings),
+      sharedDisplayToolNames(turnSettings, toolTurn.lease.publishedTools),
       new SharedToolReceipts(handoffDirectory, sessionKey, payload.turn), sessionKey)
     const projector = new DshTurnProjector(
       payload.agent.session,
@@ -2089,6 +2163,7 @@ export class FederatedHarnessRuntime extends Service {
     const enabled = new Set(catalog.filter(tool =>
       tool.name === 'present'
       || memberTools.includes(tool.name)
+      || this.isAlwaysSharedTool(tool.name, agent)
       || (teamTaskBridge && (TEAM_TASK_TOOLS as readonly string[]).includes(tool.name))
       || (tool.name === SIDE_TOOL ? sideToolEnabled(this.ctx, settings, String(agent.session.id)) : shared[tool.name] === true),
     ).map(tool => tool.name))
@@ -2225,9 +2300,10 @@ export class FederatedHarnessRuntime extends Service {
       const teamMode = settings.agentTeamMode ?? DEFAULT_AGENT_TEAM_MODE
       const teamTaskBridge = (TEAM_TASK_TOOLS as readonly string[]).includes(request.tool)
         && isAgentTeamEnabled(this.ctx as unknown as ServiceLookup, turn.agent, teamMode)
+      const alwaysShared = this.isAlwaysSharedTool(request.tool, turn.agent)
       const shared = request.tool === SIDE_TOOL ? sideToolEnabled(this.ctx, settings, String(turn.agent.session.id))
         : settings.sharedTools?.[request.tool] === true
-      if (request.tool !== 'present' && request.tool !== SESSION_QUERY_TOOL && !memberTools.includes(request.tool) && !shared && !planExitBridge && !teamTaskBridge) {
+      if (request.tool !== 'present' && request.tool !== SESSION_QUERY_TOOL && !memberTools.includes(request.tool) && !alwaysShared && !shared && !planExitBridge && !teamTaskBridge) {
         throw new Error(`tool "${request.tool}" is not shared to this harness`)
       }
       const controller = new AbortController()

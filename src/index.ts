@@ -78,7 +78,11 @@ export {
   type HandoffDocument,
 } from './handoff.ts'
 export { DshTurnProjector, streamForContent } from './projector.ts'
-export { FederatedHarnessRuntime, type FederatedHarnessRuntimeConfig } from './runtime.ts'
+export {
+  FederatedHarnessRuntime,
+  type AlwaysSharedToolsOptions,
+  type FederatedHarnessRuntimeConfig,
+} from './runtime.ts'
 export {
   DEFAULT_HANDOFF_ROOT,
   FederatedStateStore,
@@ -920,6 +924,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       modelInsightsRefreshHours: resolved.modelInsightsRefreshHours,
       checkPluginUpdate: () => checkPluginUpdate(resolved.pluginUpdateTimeoutMs),
       listPromptSections: () => promptSections.listSections(),
+      listAlwaysSharedTools: () => runtime.listAlwaysSharedTools(),
       ...(resolved.cliInstallTimeoutMs === false ? {} : { cliInstaller }),
     })
     routeCtx.effect(() => () => {

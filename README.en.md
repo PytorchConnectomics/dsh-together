@@ -43,19 +43,27 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 <table>
   <tr>
     <td width="64%" valign="top">
+      <p><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>New Extensions: Goal Plus &amp; Smart Titles + Rich Extension Overviews</strong></p>
+      <p>Open <strong>Settings → Agent engines → Extensions</strong> to browse <strong>rich-text overviews with zoomable theme-adaptive illustrations</strong> and install or configure official extensions in one click:</p>
+      <ul>
+        <li><strong>Goal Plus (<code>@harness-together/goal-plus</code>)</strong>: An independent <code>/goal-plus</code> (<code>/增强目标</code>) autonomous mode alongside native <code>/goal</code>. Automatically <strong>yields to running background jobs without spending rounds</strong> by default, and supports an optional <strong>independent hidden stop-condition verifier</strong> (using DSH native or Together external Harness models, triggered on completion or after every round, waking the main session with concrete feedback on rejection). Enabling Goal Plus automatically injects its tools into Together's always-available bridge for external Harnesses.</li>
+        <li><strong>Smart Titles (<code>@harness-together/smart-titles</code>)</strong>: Generates a <strong>concise session title, searchable description, and optional 24×24 monochrome SVG sidebar icon</strong> in one auxiliary LLM call (toggling icons off automatically simplifies the prompt). Offers three perspective-distinct suggestions with icon previews in the rename dialog, hosts live-saving settings inside Together's Extensions tab, and works seamlessly with external-Harness threads.</li>
+        <li><strong>Extension Platform &amp; Compatibility</strong>: Added a dynamic <strong>always-available tool registration API</strong> for companion extensions, unified in-place extension settings, fixed first-install rollback edge cases, and improved DSH <code>0.3.0-rc.x</code> Agent Teams compatibility. Verified on both <strong>macOS and Windows</strong> across <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.3</code></strong>.</li>
+      </ul>
+      <hr />
       <p><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>Extensions Hub &amp; First Extension: Side Chat</strong></p>
       <p>To keep the core plugin lightweight and decouple optional features, a new <strong>Extensions</strong> tab is now available under <strong>Settings → Agent engines → Extensions</strong> for one-click install and toggle. The first companion extension, <strong>Side Chat</strong>, lets you open a companion chat right next to your main thread to brainstorm, break down tasks, or plan next steps—referencing the main conversation on demand without interrupting it.</p>
       <hr />
       <p><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>Built-in Update Check &amp; One-Click Updates</strong></p>
       <p>Added an in-settings update check and one-click upgrade entry at the top of <strong>Settings → Agent engines</strong> so new releases reach you faster without waiting on DSH's default plugin registry cache delay.</p>
       <hr />
-      <p><strong>2026-12-15 · <code>v0.1.12</code> – <code>v0.1.15</code></strong> · <strong>DSH <code>0.3.0-rc.2</code> Compatibility</strong></p>
-      <p>Updated for DeepSeek Harness <code>0.3.0-rc.2</code> while keeping backwards compatibility intact. Verified on <strong>macOS</strong> across <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.2</code></strong>.</p>
-      <hr />
       <p><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>Favorite Models &amp; Official Agent Teams Integration</strong></p>
       <p>Pin your go-to models across engines with <strong>Favorites</strong> in the model picker, and use DSH's built-in <strong>Official Agent Teams</strong> workflow and UI directly (open <strong>Settings → Agent engines → Team members → Official Agent Teams</strong> and choose <strong>Enabled</strong> to turn it on automatically, or <strong>Manual</strong> to toggle it per conversation in the model picker).</p>
     </td>
     <td width="36%" valign="top" align="center">
+      <img src="assets/news-goal-plus.png" alt="Goal Plus rich-text overview preview inside DSH Together Extensions tab" width="100%" />
+      <p align="center"><sub><strong>Goal Plus &amp; Rich Extension Overview</strong><br />Job-aware yielding + cross-Harness independent verifier</sub></p>
+      <br />
       <img src="assets/news-side-chat.png" alt="Side Chat extension preview: a companion conversation alongside the main thread" width="100%" />
       <p align="center"><sub><strong>Side Chat Extension Preview</strong><br />Brainstorm, break down tasks, and plan next steps beside your main thread</sub></p>
     </td>

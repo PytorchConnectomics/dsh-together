@@ -145,6 +145,7 @@ interface ControlRouteOptions {
   readonly cliInstaller?: Pick<CliInstaller, 'plan' | 'install'>
   readonly checkPluginUpdate?: () => Promise<PluginRelease>
   readonly listPromptSections?: () => Promise<DshPromptCatalog>
+  readonly listAlwaysSharedTools?: () => readonly string[]
 }
 
 function isAdmittedPeer(peer: unknown): boolean {
@@ -685,7 +686,11 @@ export function registerControlRoutes(
       // public names — so one switch serves a whole server's tool set; tools
       // outside that namespace are per-tool.
       const memberTools: readonly string[] = sharedMemberTools((settings.team?.members.length ?? 0) > 0)
-      const autoInjected = new Set([OPEN_FILE_TOOL, GOAL_UPDATE_TOOL, 'job_output', 'job_kill', 'present', ...memberTools])
+      const dynamicAlwaysShared = options?.listAlwaysSharedTools?.()
+        ?? ((ctx as unknown as { get?(key: string): unknown }).get?.('federatedHarness') as { listAlwaysSharedTools?: () => readonly string[] } | undefined)?.listAlwaysSharedTools?.()
+        ?? []
+      const dynamicAlwaysSet = new Set(dynamicAlwaysShared)
+      const autoInjected = new Set([OPEN_FILE_TOOL, GOAL_UPDATE_TOOL, 'job_output', 'job_kill', 'present', ...memberTools, ...dynamicAlwaysSet])
       const servers = new Map<string, { name: string; description: string; shared: boolean }[]>()
       const core: { name: string; description: string; shared: boolean }[] = []
       for (const tool of catalog) {
@@ -705,7 +710,9 @@ export function registerControlRoutes(
         else tools.push(entry)
       }
       json(response, 200, {
-        automaticallyShared: catalog.filter(tool => memberTools.includes(tool.name)).map(tool => `dsh_tool_${tool.name}`),
+        automaticallyShared: catalog
+          .filter(tool => memberTools.includes(tool.name) || dynamicAlwaysSet.has(tool.name))
+          .map(tool => `dsh_tool_${tool.name}`),
         groups: [
           ...[...servers.entries()]
             .sort(([a], [b]) => a.localeCompare(b))

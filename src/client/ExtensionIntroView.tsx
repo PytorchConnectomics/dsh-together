@@ -1,0 +1,224 @@
+/** Rich-text extension introduction view with safe inline formatting and zoomable illustrations. */
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { getExtensionIntro, type RichBlock } from './extension-intro.ts'
+import type { IntroLocale } from './extension-illustrations.ts'
+import type { Extension } from './extension-manager.ts'
+import css from './ExtensionIntroView.module.css'
+
+const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/gu
+
+/** Safely render inline rich text (`**bold**`, `` `code` ``, `*italic*`) as React elements. */
+export function renderInlineRichText(text: string): ReactNode {
+  const parts = text.split(INLINE_TOKEN_RE)
+  return parts.map((part, index) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return <code key={index} className={css.inlineCode}>{part.slice(1, -1)}</code>
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={index}>{part.slice(1, -1)}</em>
+    }
+    return <Fragment key={index}>{part}</Fragment>
+  })
+}
+
+function renderBlock(block: RichBlock, index: number): ReactNode {
+  switch (block.kind) {
+    case 'heading':
+      return <h4 key={index} className={css.heading}>{block.text}</h4>
+    case 'paragraph':
+      return <p key={index} className={css.paragraph}>{renderInlineRichText(block.text)}</p>
+    case 'highlights':
+      return (
+        <div key={index} className={css.highlights}>
+          {block.items.map((item, i) => (
+            <div key={i} className={css.card}>
+              <div className={css.cardTitle}>{item.title}</div>
+              <div className={css.cardDesc}>{renderInlineRichText(item.description)}</div>
+            </div>
+          ))}
+        </div>
+      )
+    case 'steps':
+      return (
+        <ol key={index} className={css.steps}>
+          {block.items.map((item, i) => (
+            <li key={i} className={css.step}>
+              <span className={css.stepIndex} aria-hidden="true">{i + 1}</span>
+              <div>
+                <div className={css.stepTitle}>{item.title}</div>
+                <div className={css.stepDetail}>{renderInlineRichText(item.detail)}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )
+    case 'table':
+      return (
+        <div key={index} className={css.tableWrap}>
+          <table className={css.table}>
+            <thead>
+              <tr>
+                <th>{block.headers[0]}</th>
+                <th>{block.headers[1]}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, i) => (
+                <tr key={i}>
+                  <td>{renderInlineRichText(row[0])}</td>
+                  <td>{renderInlineRichText(row[1])}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
+    case 'callout':
+      return (
+        <aside key={index} className={css.callout} data-tone={block.tone}>
+          <div className={css.calloutTitle}>{block.title}</div>
+          <p className={css.calloutText}>{renderInlineRichText(block.text)}</p>
+        </aside>
+      )
+  }
+}
+
+export interface ExtensionIntroViewProps {
+  readonly extension: Extension
+  readonly title: string
+  readonly packageLabel: string
+  readonly icon: ReactNode
+  readonly t: PropsLocale<'federatedHarness'>['t']
+}
+
+/** Render a curated extension's rich-text documentation and interactive illustration gallery. */
+export function ExtensionIntroView({
+  extension,
+  title,
+  packageLabel,
+  icon,
+  t,
+}: ExtensionIntroViewProps) {
+  const locale: IntroLocale = t('locale.code') === 'zh' ? 'zh' : 'en'
+  const doc = getExtensionIntro(extension, locale)
+  const [selectedFigure, setSelectedFigure] = useState(0)
+  const [zoomed, setZoomed] = useState(false)
+
+  useEffect(() => {
+    setSelectedFigure(0)
+    setZoomed(false)
+  }, [extension])
+
+  useEffect(() => {
+    if (!zoomed) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setZoomed(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [zoomed])
+
+  const activeFigure = doc.gallery[selectedFigure] ?? doc.gallery[0]
+
+  return (
+    <div className={css.root} data-extension-intro-body={extension}>
+      <section className={css.hero}>
+        <div className={css.heroTop}>
+          {icon}
+          <div className={css.heroMeta}>
+            <div className={css.heroTitleRow}>
+              <span className={css.heroTitle}>{title}</span>
+              <span className={css.pkgTag}>{packageLabel}</span>
+            </div>
+            <div className={css.tagline}>{doc.tagline}</div>
+          </div>
+        </div>
+        <p className={css.summary}>{renderInlineRichText(doc.summary)}</p>
+        <div className={css.badges}>
+          {doc.badges.map((badge, i) => (
+            <span key={i} className={css.badge}>{badge}</span>
+          ))}
+        </div>
+      </section>
+
+      {activeFigure && (
+        <section className={css.gallery} aria-label={t('extensions.gallery')}>
+          <div className={css.galleryHeader}>
+            <div className={css.galleryTabs} role="tablist" aria-label={t('extensions.gallery')}>
+              {doc.gallery.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === selectedFigure}
+                  className={`${css.galleryTab}${idx === selectedFigure ? ` ${css.galleryTabActive}` : ''}`}
+                  onClick={() => setSelectedFigure(idx)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className={css.zoomBtn}
+              onClick={() => setZoomed(true)}
+            >
+              {t('extensions.zoom')}
+            </button>
+          </div>
+          <button
+            type="button"
+            className={css.figureButton}
+            aria-label={`${title} · ${activeFigure.label} (${t('extensions.zoom')})`}
+            onClick={() => setZoomed(true)}
+          >
+            <span
+              className={css.svgFrame}
+              // Curated static SVG diagrams bundled from extension-illustrations.ts.
+              dangerouslySetInnerHTML={{ __html: activeFigure.svg }}
+            />
+          </button>
+          <p className={css.caption}>{activeFigure.caption}</p>
+        </section>
+      )}
+
+      <div className={css.body}>
+        {doc.blocks.map((block, index) => renderBlock(block, index))}
+      </div>
+
+      {zoomed && activeFigure && (
+        <div
+          className={css.lightbox}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${title} · ${activeFigure.label}`}
+          onClick={event => {
+            if (event.target === event.currentTarget) setZoomed(false)
+          }}
+        >
+          <div className={css.lightboxCard}>
+            <div className={css.lightboxHeader}>
+              <span className={css.lightboxTitle}>{title} · {activeFigure.label}</span>
+              <button
+                type="button"
+                className={css.lightboxClose}
+                onClick={() => setZoomed(false)}
+              >
+                {t('extensions.closePreview')}
+              </button>
+            </div>
+            <span
+              className={css.svgFrame}
+              dangerouslySetInnerHTML={{ __html: activeFigure.svg }}
+            />
+            <p className={css.caption}>{activeFigure.caption}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

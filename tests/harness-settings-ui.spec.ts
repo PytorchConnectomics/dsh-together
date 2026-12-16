@@ -1728,6 +1728,61 @@ describe('Harness settings interactions', () => {
     expect(openPlugins).toHaveBeenCalledOnce()
   })
 
+  it('lists Goal Plus and opens rich-text introductions with interactive illustrations for every curated extension', async () => {
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/dsh-goal-plus/status') {
+        return new Response(JSON.stringify({ ok: true, apiVersion: 1, name: 'goal-plus' }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      return originalFetch(input, init)
+    }))
+    const manager = { listBundles: async () => ({ ok: true as const, value: [] }) }
+    await render({
+      loadExtensions: async () => ({
+        manager,
+        bundles: [
+          { name: 'dsh-goal-plus', enabled: true, version: '0.1.1', source: 'link:/dev/dsh-goal-plus' },
+        ],
+      }),
+    })
+    await tab('扩展功能')
+    const panel = find<HTMLElement>('[id$="-extensions-panel"]')
+    expect(panel.textContent).toContain('侧边对话')
+    expect(panel.textContent).toContain('智能标题')
+    expect(panel.textContent).toContain('增强目标')
+
+    // Open Goal Plus rich-text introduction
+    const introButtons = [...panel.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === '介绍')
+    expect(introButtons).toHaveLength(3)
+    await click(introButtons[2]!)
+    const introView = panel.querySelector<HTMLElement>('[data-extension-intro="dsh-goal-plus"]')
+    expect(introView).not.toBeNull()
+    expect(introView?.textContent).toContain('常用命令速查')
+    expect(introView?.querySelectorAll('code').length).toBeGreaterThan(3)
+    expect(introView?.querySelectorAll('table').length).toBe(1)
+    expect(introView?.querySelector('svg[role="img"]')).not.toBeNull()
+
+    // Switch illustration tabs & open lightbox zoom
+    const galleryTabs = [...(introView?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])]
+    expect(galleryTabs).toHaveLength(2)
+    await click(galleryTabs[1]!)
+    expect(galleryTabs[1]?.getAttribute('aria-selected')).toBe('true')
+    const zoomBtn = [...(introView?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(b => b.textContent === '放大查看')!
+    await click(zoomBtn)
+    const dialog = introView?.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    const closeBtn = [...(dialog?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(b => b.textContent === '关闭预览')!
+    await click(closeBtn)
+    expect(introView?.querySelector('[role="dialog"]')).toBeNull()
+
+    // Return to extensions list
+    const backBtn = introView?.querySelector<HTMLButtonElement>('button[aria-label="返回扩展列表"]')!
+    await click(backBtn)
+    expect(panel.querySelector('[data-extension-intro]')).toBeNull()
+    expect(panel.textContent).toContain('增强目标')
+  })
+
   it('supports keyboard tab navigation and keeps delivery automatic without remote-workspace controls', async () => {
     await render()
     const topTabs = [...container.querySelectorAll('[role="tablist"]')][0]?.querySelectorAll('[role="tab"]')

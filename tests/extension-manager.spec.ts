@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import {
   OFFICIAL_NPM_REGISTRY, applyExtension, applySelfUpdate, checkSelfUpdate, checkUpdate,
-  findExtension, inspectPublished, inspectLocal, listExtensions,
+  extensions, findExtension, inspectPublished, inspectLocal, listExtensions, publishedPackageName,
 } from '../src/client/extension-manager.ts'
 
 const name = 'dsh-side-chat'
@@ -83,6 +83,10 @@ it('installs the inspected scoped release, never the unrelated unscoped registry
   const installBundle = vi.fn(() => ok({ application: 'applied' }))
   const manager = { listBundles, inspect, installBundle }
   expect(findExtension([{ ...bundle, source: '^1.0.0', update: 'registry' }], name)).toBeUndefined()
+  expect(extensions).toContain('dsh-goal-plus')
+  expect(publishedPackageName('dsh-goal-plus')).toBe('@harness-together/goal-plus')
+  expect(findExtension([{ name: 'dsh-goal-plus', enabled: true, version: '0.1.1', source: 'link:/dev/goal-plus' }], 'dsh-goal-plus')?.name).toBe('dsh-goal-plus')
+  expect(findExtension([{ name: '@harness-together/goal-plus', enabled: true, version: '0.1.1', source: '0.1.1', update: 'registry' }], 'dsh-goal-plus')?.name).toBe('@harness-together/goal-plus')
   const plan = await inspectPublished(manager, name, new AbortController().signal)
   expect(installBundle).not.toHaveBeenCalled()
   await applyExtension(async () => ({ manager, bundles: [] }), plan)

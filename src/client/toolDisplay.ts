@@ -57,6 +57,10 @@ const tools = {
   dsh_tool_team_task_update: [IconListPenOutlineRegular, ['task_id']],
   dsh_tool_validate_dsh_ui: [IconCheckCircleOutlineRegular, []],
   dsh_tool_render_ui: [IconPanelLeftOutlineRegular, []],
+  dsh_tool_get_goal_plus: [IconGoalOutlineRegular, []],
+  dsh_tool_create_goal_plus: [IconGoalOutlineRegular, ['objective']],
+  dsh_tool_update_goal_plus: [IconGoalOutlineRegular, ['action']],
+  dsh_tool_submit_goal_plus_verification: [IconCheckCircleOutlineRegular, ['passed']],
 } as const
 
 type ToolId = keyof typeof tools

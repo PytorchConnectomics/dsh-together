@@ -28,6 +28,10 @@ export const zhToolTitles = {
   'tool.dsh_tool_team_task_update': '更新团队任务',
   'tool.dsh_tool_validate_dsh_ui': '校验界面',
   'tool.dsh_tool_render_ui': '渲染界面',
+  'tool.dsh_tool_get_goal_plus': '查看增强目标',
+  'tool.dsh_tool_create_goal_plus': '创建增强目标',
+  'tool.dsh_tool_update_goal_plus': '更新增强目标',
+  'tool.dsh_tool_submit_goal_plus_verification': '提交目标验收',
 } as const
 
 /** Metadata only for known bridge ids; other providers keep their own tool names. */

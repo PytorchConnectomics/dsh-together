@@ -43,19 +43,27 @@
 <table>
   <tr>
     <td width="64%" valign="top">
+      <p><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>扩展功能上新「增强目标」与「智能标题」+ 富文本配图介绍</strong></p>
+      <p>前往 <strong>设置 → 智能体引擎 → 扩展功能</strong> 即可查看各扩展的<strong>富文本图文介绍</strong>（支持配图切换与放大预览）并一键安装或管理：</p>
+      <ul>
+        <li><strong>增强目标（<code>@harness-together/goal-plus</code>）</strong>：在原生 <code>/goal</code> 之外提供独立的 <code>/goal-plus</code>（<code>/增强目标</code>）自主模式。存在运行中的后台任务时<strong>自动让位等待且默认不消耗轮次</strong>；支持配置<strong>停止条件与独立隐藏验收助手</strong>（可选 DSH 原生或 Together 外置 Harness 模型，支持「提交完成时」或「每轮结束」触发，未通过自动携具体反馈唤醒主会话修复）；启用后自动向 Together 外置引擎注入增强目标工具，无需手动勾选。</li>
+        <li><strong>智能标题（<code>@harness-together/smart-titles</code>）</strong>：一次辅助模型请求同步产出<strong>简明会话标题、可检索摘要描述与 24×24 单色 SVG 侧边栏图标</strong>（可按需关闭图标并自动精简提示词）；重命名弹窗自动给出 3 个不同视角的候选标题与图标预览；支持统一内嵌设置子视图实时调整模型、触发时机与提示词，原生兼容外置 Harness 对话。</li>
+        <li><strong>扩展能力与兼容升级</strong>：主插件新增面向扩展的<strong>「始终可用工具」动态注册接口</strong>，统一扩展设置子视图，并修复首次安装扩展偶发回滚与 DSH <code>0.3.0-rc.x</code> 团队成员兼容问题。已在 <strong>macOS 与 Windows</strong> 双平台实测通过 <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.3</code></strong>。</li>
+      </ul>
+      <hr />
       <p><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>扩展功能上线，首发「侧边对话」插件</strong></p>
       <p>为了保持主插件轻量化、让可选能力按需解耦，新增 <strong>扩展功能</strong> 管理页（前往 <strong>设置 → 智能体引擎 → 扩展功能</strong> 即可一键安装、启用或停用官方扩展）。首批上线 <strong>「侧边对话（Side Chat）」</strong> 插件：可在主对话右侧随时开启伴随式侧边聊天，用来讨论想法、拆解任务或规划下一步，既可按需参考主对话进展，又不打断主对话节奏。</p>
       <hr />
       <p><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>新增插件内自动检查与一键更新</strong></p>
       <p>在 <strong>设置 → 智能体引擎</strong> 顶部新增更新检查与一键升级入口，能够更快发现并拉取最新版本，减少等待 DSH 默认更新源缓存刷新带来的延迟。</p>
       <hr />
-      <p><strong>2026-12-15 · <code>v0.1.12</code> – <code>v0.1.15</code></strong> · <strong>适配 DSH <code>0.3.0-rc.2</code></strong></p>
-      <p>完成对 DeepSeek Harness <code>0.3.0-rc.2</code> 的兼容适配，同时保持向下兼容。已在 <strong>macOS</strong> 上实测通过 <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.2</code></strong>。</p>
-      <hr />
       <p><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>新增模型收藏夹 &amp; 接入 DSH 官方智能体团队协作</strong></p>
       <p>模型选择器新增 <strong>收藏夹</strong>，可将常用的跨引擎模型一键置顶收藏；同时正式接入 DSH 官方的 <strong>「官方智能体团队协作」</strong> 功能与界面（可在 <strong>设置 → 智能体引擎 → 团队成员 → 官方智能体团队协作</strong> 中选择 <strong>「启用」</strong> 自动开启，或选 <strong>「手动」</strong> 在模型选择器中按对话开关）。</p>
     </td>
     <td width="36%" valign="top" align="center">
+      <img src="assets/news-goal-plus.png" alt="增强目标（Goal Plus）扩展富文本图文介绍预览：后台任务自动让位与独立停止条件验收助手" width="100%" />
+      <p align="center"><sub><strong>「增强目标」与扩展图文介绍预览</strong><br />后台任务让位 + 跨 Harness 独立验收助手</sub></p>
+      <br />
       <img src="assets/news-side-chat.png" alt="侧边对话（Side Chat）扩展界面预览：在主对话旁伴随式讨论想法与拆解计划" width="100%" />
       <p align="center"><sub><strong>「侧边对话」扩展预览</strong><br />伴随主对话随时讨论想法、拆解问题与规划下一步</sub></p>
     </td>

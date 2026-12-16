@@ -20,6 +20,7 @@
   color: var(--dsw-alias-brand-primary);
 }
 .copy { min-width: 0; }
+.copyClickable { cursor: pointer; }
 .title { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .detail, .extra, .footer { font-size: 12px; color: var(--dsw-alias-label-tertiary); line-height: 1.55; }
 .detail { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -131,6 +132,16 @@
 }
 .subviewBody {
   min-width: 0;
+}
+.introActionBox {
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base));
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
 @container (max-width: 380px) {
   .detail { white-space: normal; }

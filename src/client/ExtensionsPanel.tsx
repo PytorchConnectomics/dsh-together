@@ -15,6 +15,7 @@ import {
   type Plan,
 } from './extension-manager.ts'
 import { EMPTY_EXTENSION_SETTINGS_SNAPSHOT } from './extension-settings-contract.ts'
+import { ExtensionIntroView } from './ExtensionIntroView.tsx'
 import css from './ExtensionsPanel.module.css'
 import rows from './SettingsRows.module.css'
 
@@ -48,6 +49,14 @@ function ExtensionIcon({ kind }: { kind: Extension | 'custom' }) {
       <path d="M17.6 2.8c.38 2.35 1.25 3.22 3.6 3.6-2.35.38-3.22 1.25-3.6 3.6-.38-2.35-1.25-3.22-3.6-3.6 2.35-.38 3.22-1.25 3.6-3.6Z" />
     </svg></span>
   }
+  if (kind === 'dsh-goal-plus') {
+    return <span className={css.icon}><svg width="22" height="22" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7.5 3A5.5 5.5 0 1 0 13 8.5" />
+      <circle cx="7.5" cy="8.5" r="2.75" />
+      <circle cx="7.5" cy="8.5" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M12.5 1.75V5.25M10.75 3.5H14.25" />
+    </svg></span>
+  }
   return <span className={css.icon}><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <rect x="3" y="3" width="6" height="6" rx="1.5" />
     <rect x="11" y="3" width="6" height="6" rx="1.5" />
@@ -57,7 +66,9 @@ function ExtensionIcon({ kind }: { kind: Extension | 'custom' }) {
 }
 
 function curatedTitle(name: Extension, t: PropsLocale<'federatedHarness'>['t']): string {
-  return name === 'dsh-side-chat' ? t('extensions.side') : t('extensions.smartTitles')
+  if (name === 'dsh-side-chat') return t('extensions.side')
+  if (name === 'dsh-smart-titles') return t('extensions.smartTitles')
+  return t('extensions.goalPlus')
 }
 
 export interface ExtensionsPanelProps extends PropsLocale<'federatedHarness'>, ExtensionActions {
@@ -84,6 +95,7 @@ export function ExtensionsPanel({
   const [plan, setPlan] = useState<Plan>()
   const [busy, setBusy] = useState<Extension>()
   const [activeSettings, setActiveSettings] = useState<ActiveSettingsView>()
+  const [activeIntro, setActiveIntro] = useState<Extension>()
   const pending = useRef<AbortController>()
   useEffect(() => () => pending.current?.abort(), [])
 
@@ -113,6 +125,15 @@ export function ExtensionsPanel({
         connected = typeof data?.settings?.enabled === 'boolean'
       } catch (error) { /* An absent Smart Titles plugin has no settings endpoint. */ }
       if (!signal.aborted) setReady(old => ({ ...old, 'dsh-smart-titles': connected }))
+    })()
+    void (async () => {
+      let connected = false
+      try {
+        const response = await fetch('/api/dsh-goal-plus/status', { cache: 'no-store', signal })
+        const data = response.ok ? await response.json() : undefined
+        connected = data?.ok === true && data?.apiVersion === 1
+      } catch (error) { /* An absent Goal Plus plugin has no status endpoint. */ }
+      if (!signal.aborted) setReady(old => ({ ...old, 'dsh-goal-plus': connected }))
     })()
     void (async () => {
       try {
@@ -217,6 +238,115 @@ export function ExtensionsPanel({
   const customEntries = [...settingsSnapshot.togetherEntries.values()]
     .filter(entry => !claimedKeys.has(entry.key))
 
+  if (activeIntro) {
+    const row = curatedRows.find(item => item.name === activeIntro)
+    if (row) {
+      const { name, bundle, togetherEntryKey, hasOfficialConfig } = row
+      const manager = profile?.manager
+      const title = curatedTitle(name, t)
+      const disabled = locked || !!plan || !!editing
+      const canOpenInlineSettings = togetherEntryKey !== undefined && renderExtensionSettings !== undefined
+      const canOpenOfficialSettings = !canOpenInlineSettings && hasOfficialConfig && bundle !== undefined && openPluginBundle !== undefined
+      const packageLabel = [bundle?.name ?? publishedPackageName(name), bundle?.version ? `v${bundle.version}` : undefined].filter(Boolean).join(' · ')
+
+      return <div className={css.subview} data-extension-intro={name}>
+        <div className={css.subviewHeader}>
+          <div className={css.subviewLead}>
+            <button
+              type="button"
+              className={css.backButton}
+              aria-label={t('extensions.back')}
+              title={t('extensions.back')}
+              onClick={() => { reset(); setActiveIntro(undefined) }}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10 3.5 5.5 8 10 12.5" />
+              </svg>
+              <span>{t('settings.tab.extensions')}</span>
+            </button>
+            <span className={css.subviewSep} aria-hidden="true">/</span>
+            <span className={css.subviewTitle}>{title}</span>
+          </div>
+          <div className={css.controls}>
+            {busy === name && <span role="status" className={css.detail}>{t('extensions.busy')}</span>}
+            {canOpenInlineSettings && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => {
+                  setActiveIntro(undefined)
+                  setActiveSettings({
+                    key: togetherEntryKey,
+                    title,
+                    extension: name,
+                    ...(bundle?.name ? { packageName: bundle.name } : {}),
+                  })
+                }}
+              >
+                {t('extensions.settings')}
+              </Button>
+            )}
+            {canOpenOfficialSettings && (
+              <Button size="sm" variant="outline" disabled={disabled} onClick={() => openBundleSafe(bundle.name)}>
+                {t('extensions.settings')}
+              </Button>
+            )}
+            {bundle ? (
+              <Switch
+                label={title}
+                checked={bundle.enabled}
+                disabled={disabled || !!bundle.readOnlyReason || !manager?.setBundleEnabled}
+                onChange={enabled => apply({ kind: 'toggle', name, packageName: bundle.name, enabled })}
+              />
+            ) : manager?.inspect && manager.installBundle && (
+              <>
+                <Button size="sm" disabled={disabled} onClick={() => { setNotice(undefined); setEditing(name) }}>{t('extensions.local')}</Button>
+                <Button size="sm" variant="outline" disabled={disabled} onClick={() => void run(name, async signal => setPlan(await inspectPublished(manager, name, signal)))}>{t('extensions.install')}</Button>
+              </>
+            )}
+            {bundle && openPluginBundle && (
+              <button
+                type="button"
+                className={css.pluginLinkButton}
+                onClick={() => openBundleSafe(bundle.name)}
+              >
+                <span>{t('extensions.openInPlugins')}</span>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 3.5h6.5V10" />
+                  <path d="M12.5 3.5 5.5 10.5" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+        {editing === name && !plan && manager && <form className={css.introActionBox} onSubmit={event => {
+          event.preventDefault(); void run(name, async signal => setPlan(await inspectLocal(manager, name, path, signal)))
+        }}><label>{t('extensions.directory')}<input className={`${rows.plate} ${css.path}`} value={path} disabled={locked} onChange={event => setPath(event.target.value)} /></label>
+          <div className={css.controls}><Button type="button" size="sm" disabled={locked} onClick={reset}>{t('extensions.cancel')}</Button>
+            <Button type="submit" size="sm" disabled={locked || !path.trim()}>{t('extensions.inspect')}</Button></div></form>}
+        {plan?.name === name && <div className={css.introActionBox}>
+          <div>{plan.packageName} · {plan.kind === 'update' && `${plan.installed} → `}{plan.version}</div>
+          <div>{plan.kind === 'install' ? plan.registry ?? plan.spec : plan.registry ?? t('extensions.registry')}</div>
+          {plan.kind === 'install' && <div>{plan.description}</div>}
+          <div>{t('extensions.trust')}</div>
+          <div className={css.controls}><Button size="sm" disabled={locked} onClick={reset}>{t('extensions.cancel')}</Button>
+            <Button size="sm" disabled={locked} onClick={() => apply(plan)}>{t(plan.kind === 'install' ? 'extensions.confirm' : 'extensions.update')}</Button></div>
+        </div>}
+        {notice?.name === name && <div className={css.introActionBox} role={notice.error ? 'alert' : 'status'}><span className={notice.error ? css.error : undefined}>{notice.text}</span></div>}
+        <div className={css.subviewBody}>
+          <ExtensionIntroView
+            extension={name}
+            title={title}
+            packageLabel={packageLabel}
+            icon={<ExtensionIcon kind={name} />}
+            t={t}
+          />
+        </div>
+      </div>
+    }
+  }
+
   return <div className={css.list}>
     {!profile && !problem && <div role="status">{t('settings.loading')}</div>}
     {curatedRows.map(({ name, bundle, togetherEntryKey, hasOfficialConfig, liveReady }) => {
@@ -241,12 +371,24 @@ export function ExtensionsPanel({
 
       return <div key={name} className={css.item}>
         <ExtensionIcon kind={name} />
-        <div className={css.copy} title={[bundle?.name ?? name, bundle?.version, bundle?.source].filter(Boolean).join(' · ')}>
+        <div
+          className={`${css.copy} ${css.copyClickable}`}
+          title={[bundle?.name ?? name, bundle?.version, bundle?.source].filter(Boolean).join(' · ')}
+          onClick={() => { if (!disabled) { setNotice(undefined); setActiveIntro(name) } }}
+        >
           <div className={css.title}>{title}</div>
           <div className={css.detail} title={detail}>{detail}</div>
         </div>
         <div className={css.controls}>
           {busy === name && <span role="status" className={css.detail}>{t('extensions.busy')}</span>}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => { setNotice(undefined); setActiveIntro(name) }}
+          >
+            {t('extensions.intro')}
+          </Button>
           {canOpenInlineSettings && (
             <Button
               size="sm"
