@@ -29,7 +29,7 @@ interface Manager {
   listBundles(options?: { readonly names?: readonly string[] }): Reply<Bundle[]>
   setBundleEnabled?(name: string, enabled: boolean): Reply<Change>
   inspect?(spec: string, options: object, signal: AbortSignal): Reply<{ status: string; reason?: string; registry?: string | null; kind?: string; name?: string; version?: string; bundle?: boolean; description?: string }>
-  installBundle?(spec: string, options: { registry?: string; enabled: boolean; requestId: string; expected: { name: string; version: string } }): Reply<Change>
+  installBundle?(spec: string, options: { registry?: string; saveExact?: boolean; enabled: boolean; requestId: string; expected?: { name: string; version: string } }): Reply<Change>
   listVersions?(name: string, options: { registry?: string | null }): Reply<VersionList>
   updateBundle?(name: string, version: string, options: { registry: string | null; requestId: string }): Reply<UpdateReply>
 }
@@ -120,7 +120,13 @@ export async function applyExtension(load: ExtensionActions['loadExtensions'], a
   if (action.kind === 'toggle' && current && !current.readOnlyReason && manager.setBundleEnabled) {
     change = await unwrap(manager.setBundleEnabled(name, action.enabled))
   } else if (action.kind === 'install' && !current && !bundles.some(item => item.name === name) && manager.installBundle) {
-    change = await unwrap(manager.installBundle(action.spec, { ...(action.registry && { registry: action.registry, saveExact: true }), enabled: false, requestId: crypto.randomUUID(), expected: { name, version: action.version } }))
+    // Omit `expected` (matching DSH's official Plugin Manager UI): DSH's `expected` guard
+    // rolls back the install with `unexpected-package` whenever `pnpm add` reconciles any
+    // unrelated direct dependency in the profile, causing the first install to fail and the
+    // second install (after rollback's repair `pnpm install`) to succeed. Registry specs are
+    // already pinned to an exact version with `saveExact: true`, and DSH still validates the
+    // installed bundle manifest, compatibility, and overlay patches.
+    change = await unwrap(manager.installBundle(action.spec, { ...(action.registry && { registry: action.registry, saveExact: true }), enabled: false, requestId: crypto.randomUUID() }))
   } else if (action.kind === 'update' && name === published[action.name] && current?.update === 'registry' && !current.readOnlyReason && current.version === action.installed && current.source === action.source && manager.updateBundle) {
     change = (await unwrap(manager.updateBundle(name, action.version, { registry: action.registry, requestId: crypto.randomUUID() }))).result
   } else throw new Error('profile-changed')

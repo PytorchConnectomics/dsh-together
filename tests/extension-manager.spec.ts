@@ -54,7 +54,8 @@ it('rejects implicit npm installs and checks local metadata before installing di
   const plan = await inspectLocal(manager, name, '/chat', signal)
   expect(installBundle).not.toHaveBeenCalled()
   await applyExtension(async () => ({ manager, bundles: [] }), plan)
-  expect(installBundle).toHaveBeenCalledWith('/chat', expect.objectContaining({ enabled: false, expected: { name, version: '1.0.0' } }))
+  expect(installBundle).toHaveBeenCalledWith('/chat', expect.objectContaining({ enabled: false, requestId: expect.any(String) }))
+  expect(installBundle.mock.calls[0]?.[1]).not.toHaveProperty('expected')
 })
 
 it('filters registry releases and refuses to replace a local link even after a profile change', async () => {
@@ -85,7 +86,8 @@ it('installs the inspected scoped release, never the unrelated unscoped registry
   const plan = await inspectPublished(manager, name, new AbortController().signal)
   expect(installBundle).not.toHaveBeenCalled()
   await applyExtension(async () => ({ manager, bundles: [] }), plan)
-  expect(installBundle).toHaveBeenCalledWith(`${packageName}@0.1.0`, expect.objectContaining({ registry, enabled: false, expected: { name: packageName, version: '0.1.0' } }))
+  expect(installBundle).toHaveBeenCalledWith(`${packageName}@0.1.0`, expect.objectContaining({ registry, saveExact: true, enabled: false, requestId: expect.any(String) }))
+  expect(installBundle.mock.calls[0]?.[1]).not.toHaveProperty('expected')
   await expect(applyExtension(async () => ({ manager, bundles: [bundle] }), plan)).rejects.toThrow('profile-changed')
 })
 
