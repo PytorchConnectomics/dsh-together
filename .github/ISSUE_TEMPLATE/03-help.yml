@@ -1,0 +1,63 @@
+name: 安装与使用 / Installation and usage
+description: 安装、升级、连接引擎或使用扩展时需要帮助。 / Get help with setup, updates, engines or extensions.
+title: "[Help] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        中文或英文填写即可。尚未安装的组件无需提供版本。请从命令、日志和截图中移除密钥、令牌和私人对话。
+
+        Write in Chinese or English. Skip versions for components you haven't installed. Remove API keys, tokens and private conversations from commands, logs and screenshots.
+
+  - type: checkboxes
+    id: duplicate-check
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 我已搜索[现有 Issue](https://github.com/shkzhang/dsh-together/issues?q=is%3Aissue)（含已关闭的），未发现重复。 / I searched [open and closed issues](https://github.com/shkzhang/dsh-together/issues?q=is%3Aissue) and found no duplicate.
+          required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统 / Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - 其他（请在问题中注明） / Other (specify in your question)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: method
+    attributes:
+      label: 安装方式 / Installation method
+      options:
+        - DSH 插件管理 / DSH plugin manager
+        - 命令行安装 npm 包 / npm package via CLI
+        - 本地安装包或目录 / Local archive or directory
+        - 尚未安装 / Not installed yet
+        - 其他或不确定 / Other or unsure
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: 已知的版本和引擎 / Known versions and engine
+      placeholder: DSH 0.3.0-rc.4 · Together 0.1.19 · Codex
+
+  - type: textarea
+    id: question
+    attributes:
+      label: 想完成什么，卡在哪一步？ / What are you trying to do, and where are you stuck?
+      description: 请说明涉及的功能、引擎或扩展。 / Name the feature, engine or extension involved.
+    validations:
+      required: true
+
+  - type: textarea
+    id: attempts
+    attributes:
+      label: 已尝试的操作 / What have you tried?
+      description: 可以附上脱敏后的命令、报错或截图。 / Include redacted commands, errors or screenshots if available.

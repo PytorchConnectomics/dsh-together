@@ -13,7 +13,8 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
   <strong>English</strong> ·
   <a href="#news">News</a> ·
   <a href="https://shkzhang.github.io/dsh-together/en.html">Website</a> ·
-  <a href="docs/README.md">Full Docs</a>
+  <a href="docs/README.md">Full Docs</a> ·
+  <a href="https://github.com/shkzhang/dsh-together/issues/new/choose">Feedback &amp; help</a>
 </p>
 
 <p>
@@ -43,32 +44,47 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 <table>
   <tr>
     <td width="64%" valign="top">
-      <p><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · Quick setup, Intelligent UI and tool approvals</strong></p>
-      <ul>
-        <li><strong>Quick setup</strong>: Open Agent engines → General → Setup guide to detect existing components or confirm a version to install. Track downloads, test individual sources and configure a proxy. New installations no longer bundle Codex. Prepare the pinned version on demand for compatibility mode. If sign-in is required, use the vendor’s tool and recheck in the guide.</li>
-        <li><strong>Four optional extensions</strong>: Install and enable Side Chat, Smart Titles, Goal Plus and the new <strong>Intelligent UI</strong> under Extensions. Intelligent UI displays charts, SVG diagrams and interactive controls in replies and shares the relevant instructions and tools with external engines while enabled.</li>
-        <li><strong>Tool approvals</strong>: Fixed DSH 0.3 preset tools such as <code>read</code> and <code>bash</code> being misclassified as third-party tools. Native tools follow host policy. Same-name overrides and unclassified third-party tools still require review. Thanks to <a href="https://github.com/sudomarcma">@sudomarcma</a> for <a href="https://github.com/shkzhang/dsh-together/pull/5">PR #5</a>.</li>
-      </ul>
-      <p>Have a question or suggestion? Use the <a href="https://github.com/shkzhang/dsh-together/issues/new?template=feedback.yml">bilingual feedback form</a>. Remove sensitive information from logs and screenshots before posting.</p>
+      <details open>
+        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · Introducing Intelligent UI, quick setup and a tool approval fix</strong></summary>
+        <p><strong>Intelligent UI (<a href="https://www.npmjs.com/package/@harness-together/intelligent-ui"><code>@harness-together/intelligent-ui</code></a>)</strong> puts charts and SVG diagrams right in your answers. Use sliders and buttons to explore OpenUI or interactive HTML without leaving the conversation.</p>
+        <p>Install and enable Intelligent UI under <strong>Settings → Agent engines → Extensions</strong>, then try asking:</p>
+        <blockquote><p>My monthly budget is ¥10,000 and fixed costs take 40%. Show the breakdown in a donut chart. Give me a slider to adjust my savings rate and show how much I have left to spend as I move it.</p></blockquote>
+        <p>Together shares drawing instructions and tools with external engines when the extension is enabled. Viewing inline charts needs no extra model. Automatic generation for existing answers is off by default. If you use the older GenUI plugin, disable it first.</p>
+        <ul>
+          <li><strong>Quick setup</strong>: Open Agent engines → General → Setup guide to detect existing components or confirm a version to install. Track downloads, test individual sources and configure a proxy. New installations no longer bundle Codex. Prepare the pinned version on demand for compatibility mode. If sign-in is required, use the vendor’s tool and recheck in the guide.</li>
+          <li><strong>Optional extensions</strong>: Side Chat, Smart Titles and Goal Plus are also available to install separately.</li>
+          <li><strong>Tool approvals</strong>: Fixed DSH 0.3 preset tools such as <code>read</code> and <code>bash</code> being misclassified as third-party tools. Native tools follow host policy. Same-name overrides and unclassified third-party tools still require review. Thanks to <a href="https://github.com/sudomarcma">@sudomarcma</a> for <a href="https://github.com/shkzhang/dsh-together/pull/5">PR #5</a>.</li>
+        </ul>
+        <p><a href="https://github.com/shkzhang/dsh-together/issues/new/choose">Report a bug, suggest a feature or get help</a>. Choose a category and write in English or Chinese. Remove sensitive data from logs and screenshots before posting.</p>
+      </details>
       <hr />
-      <p><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>New Extensions: Goal Plus &amp; Smart Titles + Rich Extension Overviews</strong></p>
-      <p>Open <strong>Settings → Agent engines → Extensions</strong> to browse <strong>rich-text overviews with zoomable theme-adaptive illustrations</strong> and install or configure official extensions in one click:</p>
-      <ul>
-        <li><strong>Goal Plus (<code>@harness-together/goal-plus</code>)</strong>: An independent <code>/goal-plus</code> (<code>/增强目标</code>) autonomous mode alongside native <code>/goal</code>. Automatically <strong>yields to running background jobs without spending rounds</strong> by default, and supports an optional <strong>independent hidden stop-condition verifier</strong> (using DSH native or Together external Harness models, triggered on completion or after every round, waking the main session with concrete feedback on rejection). Enabling Goal Plus automatically injects its tools into Together's always-available bridge for external Harnesses.</li>
-        <li><strong>Smart Titles (<code>@harness-together/smart-titles</code>)</strong>: Generates a <strong>concise session title, searchable description, and optional 24×24 monochrome SVG sidebar icon</strong> in one auxiliary LLM call (toggling icons off automatically simplifies the prompt). Offers three perspective-distinct suggestions with icon previews in the rename dialog, hosts live-saving settings inside Together's Extensions tab, and works seamlessly with external-Harness threads.</li>
-        <li><strong>Extension Platform &amp; Compatibility</strong>: Added a dynamic <strong>always-available tool registration API</strong> for companion extensions, unified in-place extension settings, fixed first-install rollback edge cases, and improved DSH <code>0.3.0-rc.x</code> Agent Teams compatibility. Verified on both <strong>macOS and Windows</strong> across <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.3</code></strong>.</li>
-      </ul>
+      <details open>
+        <summary><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>New Extensions: Goal Plus &amp; Smart Titles + Rich Extension Overviews</strong></summary>
+        <p>Open <strong>Settings → Agent engines → Extensions</strong> to browse <strong>rich-text overviews with zoomable theme-adaptive illustrations</strong> and install or configure official extensions in one click:</p>
+        <ul>
+          <li><strong>Goal Plus (<code>@harness-together/goal-plus</code>)</strong>: An independent <code>/goal-plus</code> (<code>/增强目标</code>) autonomous mode alongside native <code>/goal</code>. Automatically <strong>yields to running background jobs without spending rounds</strong> by default, and supports an optional <strong>independent hidden stop-condition verifier</strong> (using DSH native or Together external Harness models, triggered on completion or after every round, waking the main session with concrete feedback on rejection). Enabling Goal Plus automatically injects its tools into Together's always-available bridge for external Harnesses.</li>
+          <li><strong>Smart Titles (<code>@harness-together/smart-titles</code>)</strong>: Generates a <strong>concise session title, searchable description, and optional 24×24 monochrome SVG sidebar icon</strong> in one auxiliary LLM call (toggling icons off automatically simplifies the prompt). Offers three perspective-distinct suggestions with icon previews in the rename dialog, hosts live-saving settings inside Together's Extensions tab, and works seamlessly with external-Harness threads.</li>
+          <li><strong>Extension Platform &amp; Compatibility</strong>: Added a dynamic <strong>always-available tool registration API</strong> for companion extensions, unified in-place extension settings, fixed first-install rollback edge cases, and improved DSH <code>0.3.0-rc.x</code> Agent Teams compatibility. Verified on both <strong>macOS and Windows</strong> across <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.3</code></strong>.</li>
+        </ul>
+      </details>
       <hr />
-      <p><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>Extensions Hub &amp; First Extension: Side Chat</strong></p>
-      <p>To keep the core plugin lightweight and decouple optional features, a new <strong>Extensions</strong> tab is now available under <strong>Settings → Agent engines → Extensions</strong> for one-click install and toggle. The first companion extension, <strong>Side Chat</strong>, lets you open a companion chat right next to your main thread to brainstorm, break down tasks, or plan next steps—referencing the main conversation on demand without interrupting it.</p>
-      <hr />
-      <p><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>Built-in Update Check &amp; One-Click Updates</strong></p>
-      <p>Added an in-settings update check and one-click upgrade entry at the top of <strong>Settings → Agent engines</strong> so new releases reach you faster without waiting on DSH's default plugin registry cache delay.</p>
-      <hr />
-      <p><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>Favorite Models &amp; Official Agent Teams Integration</strong></p>
-      <p>Pin your go-to models across engines with <strong>Favorites</strong> in the model picker, and use DSH's built-in <strong>Official Agent Teams</strong> workflow and UI directly (open <strong>Settings → Agent engines → Team members → Official Agent Teams</strong> and choose <strong>Enabled</strong> to turn it on automatically, or <strong>Manual</strong> to toggle it per conversation in the model picker).</p>
+      <details>
+        <summary><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>Extensions Hub &amp; First Extension: Side Chat</strong></summary>
+        <p>To keep the core plugin lightweight and decouple optional features, a new <strong>Extensions</strong> tab is now available under <strong>Settings → Agent engines → Extensions</strong> for one-click install and toggle. The first companion extension, <strong>Side Chat</strong>, lets you open a companion chat right next to your main thread to brainstorm, break down tasks, or plan next steps—referencing the main conversation on demand without interrupting it.</p>
+      </details>
+      <details>
+        <summary><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>Built-in Update Check &amp; One-Click Updates</strong></summary>
+        <p>Added an in-settings update check and one-click upgrade entry at the top of <strong>Settings → Agent engines</strong> so new releases reach you faster without waiting on DSH's default plugin registry cache delay.</p>
+      </details>
+      <details>
+        <summary><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>Favorite Models &amp; Official Agent Teams Integration</strong></summary>
+        <p>Pin your go-to models across engines with <strong>Favorites</strong> in the model picker, and use DSH's built-in <strong>Official Agent Teams</strong> workflow and UI directly (open <strong>Settings → Agent engines → Team members → Official Agent Teams</strong> and choose <strong>Enabled</strong> to turn it on automatically, or <strong>Manual</strong> to toggle it per conversation in the model picker).</p>
+      </details>
     </td>
     <td width="36%" valign="top" align="center">
+      <img src="assets/news-intelligent-ui-en.png" alt="Intelligent UI budget example: ¥10,000 per month, 40% fixed costs, 35% savings and ¥2,500 left to spend" width="100%" />
+      <p align="center"><sub><strong>Intelligent UI · Budget</strong><br />Move the slider in the extension preview to see how savings affect spending.</sub></p>
+      <br />
       <img src="assets/news-goal-plus.png" alt="Goal Plus rich-text overview preview inside DSH Together Extensions tab" width="100%" />
       <p align="center"><sub><strong>Goal Plus &amp; Rich Extension Overview</strong><br />Job-aware yielding + cross-Harness independent verifier</sub></p>
       <br />

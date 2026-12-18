@@ -1,5 +1,9 @@
 # DSH Together · 一键发布与站点说明
 
+## 更新最新动态
+
+在[中文首页](../README.md#news)和[英文首页](../README.en.md#news)的动态列表顶部同步插入新条目。每条用 `<summary>` 放日期、版本和标题，正文放在同一个 `<details>` 内。只给最新两条保留 `open` 属性；原第二条移到第三位时去掉 `open`，保留全文。发布前运行[动态展示测试](../tests/readme-news.spec.ts)检查两种语言的默认展开状态和顺序。
+
 ## 一键推送 GitHub + 发布 GitHub Release + 发布 npm
 
 仓库内置零外部 CLI 依赖的一键发布脚本 [`scripts/release.mjs`](../scripts/release.mjs)，在同一流程中完成**类型检查、构建产物、打包 `.tgz`、推送 GitHub 代码与 Tag、创建/更新 GitHub Release 并上传 `.tgz` 安装包、以及发布同一个 `.tgz` 到 npm（`dsh-harness-together`）**。
