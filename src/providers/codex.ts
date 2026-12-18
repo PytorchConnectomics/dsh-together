@@ -17,7 +17,7 @@ import type {
   HarnessRuntimeDetails,
   RemoteMcpInjection,
 } from '../contracts.ts'
-import { resolveCodexLaunch, type CodexLaunch, type CodexLaunchMode } from './codex-launch.ts'
+import { resolveCodexLaunch, WindowsCliWrapper, type CodexLaunch, type CodexLaunchMode } from './codex-launch.ts'
 import { CodexIpcClient, codexIpcSocketPath } from './codex-ipc.ts'
 import { runOwnedTurn, steerOwnedTurn } from './codex-owned.ts'
 import {
@@ -313,10 +313,10 @@ export class CodexManagedProvider implements HarnessProvider {
   }
 
   private async resolveLaunch(): Promise<CodexLaunch> {
-    const binaryPath = this.config.launchMode === 'system' && this.config.binaryPath === undefined
+    const binaryPath = this.config.binaryPath === undefined
       ? await this.managedPath?.() : undefined
     if (binaryPath === undefined) return resolveCodexLaunch(this.config)
-    const launch = await resolveCodexLaunch({ ...this.config, binaryPath })
+    const launch = await resolveCodexLaunch({ ...this.config, launchMode: 'system', binaryPath })
     return { ...launch, source: 'managed' }
   }
 
@@ -331,6 +331,7 @@ export class CodexManagedProvider implements HarnessProvider {
     } catch (error) {
       // Do not forward filesystem errors or environment data to the settings client.
       this.ctx.logger.debug('Codex launch resolution failed: %s', error)
+      if (error instanceof WindowsCliWrapper) return { status: 'unavailable', windowsWrapper: true }
       return this.config.binaryPath === undefined
         ? { status: 'unavailable' }
         : { status: 'unavailable', source: 'explicit', executable: this.config.binaryPath }

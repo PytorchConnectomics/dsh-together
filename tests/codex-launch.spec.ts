@@ -2,12 +2,36 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { resolveCodexLaunch } from '../src/providers/codex-launch.ts'
+import { resolveCodexLaunch, resolveHostExecutable, WindowsCliWrapper } from '../src/providers/codex-launch.ts'
 
 const system = { launchMode: 'system', env: {} } as const
 const host = { platform: 'linux', env: { PATH: '/host/bin' }, execPath: '/host/node', versions: process.versions } as const
 
 describe('Codex launch resolution', () => {
+  it('reports only absolute Windows wrappers and prefers a native binary anywhere on PATH', async () => {
+    const windows = { ...host, platform: 'win32', env: { Path: 'relative;C:\\npm;C:\\Tools' } } as const
+    const find = (files: string[]) => resolveHostExecutable('claude', undefined, {}, windows, async file => files.includes(file))
+    const cmd = 'C:\\npm\\claude.cmd'
+    const exe = 'C:\\Tools\\claude.exe'
+    await expect(find([cmd])).rejects.toBeInstanceOf(WindowsCliWrapper)
+    await expect(find(['C:\\npm\\claude.bat'])).rejects.toBeInstanceOf(WindowsCliWrapper)
+    await expect(find(['relative\\claude.cmd'])).rejects.toThrow('not found')
+    await expect(find([cmd, exe])).resolves.toEqual({ source: 'path', executable: exe })
+  })
+
+  it.each([
+    ['darwin', { HOME: '/Users/Local:User' }, '/Users/Local:User/.local/bin/codex', 'path'],
+    ['darwin', { HOME: '/Users/Local' }, '/Applications/Codex.app/Contents/Resources/codex', 'app'],
+    ['darwin', { HOME: '/Users/Local' }, '/Users/Local/Applications/Codex.app/Contents/Resources/codex', 'app'],
+    ['win32', { USERPROFILE: 'C:\\Users\\Local User' }, 'C:\\Users\\Local User\\.local\\bin\\codex.exe', 'path'],
+    ['win32', { LOCALAPPDATA: 'C:\\Local' }, 'C:\\Local\\Programs\\Codex\\resources\\codex.exe', 'app'],
+  ] as const)('finds %s installations outside the inherited PATH but respects an explicit PATH: %j', async (platform, env, path, source) => {
+    const desktop = { ...host, platform, env }
+    const check = async (file: string) => file === path
+    await expect(resolveCodexLaunch(system, desktop, check)).resolves.toMatchObject({ source, argv: [path] })
+    await expect(resolveCodexLaunch({ ...system, env: { PATH: '' } }, desktop, check)).rejects.toThrow('not found')
+  })
+
   it('prefers an explicit executable without searching PATH and preserves spaces', async () => {
     const canExecute = vi.fn(async () => true)
     const launch = await resolveCodexLaunch({ ...system, binaryPath: '/Tools With Spaces/codex', home: '/isolated' }, host, canExecute)

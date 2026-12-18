@@ -92,6 +92,36 @@ async function run(fixture: Awaited<ReturnType<typeof mount>>, harness: External
 }
 
 describe('settings on external turns', () => {
+  it.each(['default', 'enabled', 'override-off', 'managed', 'managed-off', 'unloaded'] as const)('routes only active, selected extension prompts: %s', async mode => {
+    const fixture = await mount()
+    const runtime = fixture.ctx.federatedHarness
+    const id = 'intelligent-ui:openui'
+    const alwaysShared = mode.startsWith('managed') || mode === 'unloaded'
+    const prompt = { id, alwaysShared, label: 'Intelligent UI', text: 'Use the intelligent-ui skill.' }
+    const remove = runtime.registerExtensionPrompt(prompt)
+    expect(runtime.listExtensionPrompts()).toEqual([{ id, label: prompt.label }])
+    expect(() => runtime.registerExtensionPrompt(prompt)).toThrow(/duplicate/)
+    const native = { name: id, category: 'plugin' as const, index: 0, text: 'Native', chars: 6 }
+    expect(runtime.extensionPromptCatalog({ source: 'live', sections: [native], collaborationPrompt: '' }).sections)
+      .toEqual([{ ...native, externalText: prompt.text, alwaysShared }])
+    expect(runtime.extensionPromptCatalog({ source: 'cached', sections: [], collaborationPrompt: '' }).sections[0]?.name).toBe(id)
+    if (mode === 'unloaded') remove()
+    writeRemoteBridgeSettings({ dshPromptSections: {
+      shared: { [id]: mode === 'enabled' || mode === 'override-off' || mode === 'unloaded' },
+      ...(mode.endsWith('-off') ? { harnesses: { codex: { [id]: 'off' as const } } } : {}),
+    } }, fixture.settingsPath)
+    const prompts: Array<string | undefined> = []
+    runtime.register({
+      info: { id: 'codex', name: 'Fixture', transport: 'managed-cli', capabilities: [] },
+      async runTurn(request) { prompts.push(request.customSystemPrompt); return complete(request) },
+    })
+    await run(fixture, 'codex')
+    expect(prompts).toEqual([mode === 'enabled' || mode.startsWith('managed') ? `${DEFAULT_SYSTEM_PROMPT}\n\n${prompt.text}` : DEFAULT_SYSTEM_PROMPT])
+    remove()
+    expect(runtime.listExtensionPrompts()).toEqual([])
+    expect(runtime.extensionPromptCatalog({ source: 'live', sections: [native], collaborationPrompt: '' }).sections).toEqual([native])
+  })
+
   it('preserves the primary failure when saving the failed binding also fails', async () => {
     const fixture = await mount()
     fixture.ctx.federatedHarness.register({
@@ -247,15 +277,17 @@ describe('settings on external turns', () => {
     await run(fixture, 'codex')
   })
 
-  it('records a shared artifact call as a native artifact call carrying the tool metadata', async () => {
+  it.each(['manual', 'plugin'] as const)('records a shared artifact call with metadata via %s sharing', async mode => {
     const fixture = await mount()
-    fixture.tools.available = ['artifact']
+    const names = ['artifact', 'genui_validate', 'genui_preview']
+    fixture.tools.available = [...names, 'bash']
+    if (mode === 'plugin') fixture.ctx.federatedHarness.registerAlwaysSharedTools(names)
     const note = 'Created "Plan" as art-abcd1234 (v1, 90 bytes). Put this marker on its own line in your answer, where it belongs:\n\n```dsh-ui\n{"artifact":"art-abcd1234"}\n```'
     const artifactMeta = { kind: 'artifact', action: 'create', id: 'art-abcd1234', version: 1, title: 'Plan', session: 'settings-runtime' }
     fixture.tools.execute.mockImplementation(async ({ calls }: Batch) => ({
       results: calls.map(call => ({ callId: call.id, result: { content: [{ type: 'text', text: note }], meta: artifactMeta } })),
     }))
-    writeRemoteBridgeSettings({ dshRemoteMode: 'native', sharedTools: { artifact: true } }, fixture.settingsPath)
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', sharedTools: { artifact: mode === 'manual' } }, fixture.settingsPath)
     const name = 'mcp__dsh-federated__dsh_tool_artifact'
     const args = { action: 'create', title: 'Plan', source: '<box><text>Plan</text></box>' }
     fixture.ctx.federatedHarness.register({
@@ -264,7 +296,9 @@ describe('settings on external turns', () => {
         const handoff = request.federatedMcp!.args
         const directory = handoff[handoff.indexOf('--handoff') + 1]!
         const manifest = JSON.parse(await readFile(join(directory, 'shared-tools.json'), 'utf8'))
-        expect(manifest.tools.map((tool: { name: string }) => tool.name)).toEqual(['dsh_tool_artifact'])
+        expect(manifest.tools.map((tool: { name: string }) => tool.name)).toEqual(
+          mode === 'plugin' ? names.map(tool => `dsh_tool_${tool}`) : ['dsh_tool_artifact'],
+        )
         request.emit({ type: 'tool-started', id: 'toolu_1', name, arguments: args })
         const requests = join(directory, 'dsh-tool-requests')
         await mkdir(requests, { recursive: true })

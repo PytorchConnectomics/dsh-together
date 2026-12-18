@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promis
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import bundled from './data/model-insights-v1.json'
+import { publicDownload } from './public-download.ts'
 import { MODEL_INSIGHTS_MAX_BYTES, modelInsightsSchema, type ModelInsights } from './model-insights.ts'
 
 const DISTRIBUTION = 'https://github.com/shkzhang/dsh-together/releases/download/model-insights-v1/model-insights-v1.json'
@@ -100,7 +101,7 @@ export function createModelInsightStore(options: ModelInsightStoreOptions) {
         pending = (async () => {
           // Persist the attempt before networking so restarts don't repeatedly hit the release.
           await writeCache(file, attempt)
-          const snapshot = await readPublicSnapshot(options.fetch ?? fetch)
+          const snapshot = await readPublicSnapshot(options.fetch ?? publicDownload)
           if (snapshot.generatedAt <= attempt.snapshot.generatedAt || Date.parse(snapshot.generatedAt) > now()
             || !hasCatalogDescriptions(snapshot)) return
           const next = { ...attempt, snapshot }

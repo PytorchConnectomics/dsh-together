@@ -16,6 +16,7 @@ import {
 } from './extension-manager.ts'
 import { EMPTY_EXTENSION_SETTINGS_SNAPSHOT } from './extension-settings-contract.ts'
 import { ExtensionIntroView } from './ExtensionIntroView.tsx'
+import { SettingsSubviewLead } from './SettingsSubviewLead.tsx'
 import css from './ExtensionsPanel.module.css'
 import rows from './SettingsRows.module.css'
 
@@ -68,6 +69,7 @@ function ExtensionIcon({ kind }: { kind: Extension | 'custom' }) {
 function curatedTitle(name: Extension, t: PropsLocale<'federatedHarness'>['t']): string {
   if (name === 'dsh-side-chat') return t('extensions.side')
   if (name === 'dsh-smart-titles') return t('extensions.smartTitles')
+  if (name === 'dsh-intelligent-ui') return t('extensions.intelligentUi')
   return t('extensions.goalPlus')
 }
 
@@ -182,22 +184,8 @@ export function ExtensionsPanel({
       ?? profile?.bundles.find(b => b.name === activeSettings.key)?.name
     return <div className={css.subview} data-extension-settings={activeSettings.key}>
       <div className={css.subviewHeader}>
-        <div className={css.subviewLead}>
-          <button
-            type="button"
-            className={css.backButton}
-            aria-label={t('extensions.back')}
-            title={t('extensions.back')}
-            onClick={() => setActiveSettings(undefined)}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 3.5 5.5 8 10 12.5" />
-            </svg>
-            <span>{t('settings.tab.extensions')}</span>
-          </button>
-          <span className={css.subviewSep} aria-hidden="true">/</span>
-          <span className={css.subviewTitle}>{openTogetherEntry.label ?? activeSettings.title}</span>
-        </div>
+        <SettingsSubviewLead parent={t('settings.tab.extensions')} backLabel={t('extensions.back')}
+          title={activeSettings.extension === 'dsh-intelligent-ui' ? curatedTitle(activeSettings.extension, t) : openTogetherEntry.label ?? activeSettings.title} onBack={() => setActiveSettings(undefined)} />
         {resolvedPackageName && openPluginBundle && (
           <button
             type="button"
@@ -251,22 +239,8 @@ export function ExtensionsPanel({
 
       return <div className={css.subview} data-extension-intro={name}>
         <div className={css.subviewHeader}>
-          <div className={css.subviewLead}>
-            <button
-              type="button"
-              className={css.backButton}
-              aria-label={t('extensions.back')}
-              title={t('extensions.back')}
-              onClick={() => { reset(); setActiveIntro(undefined) }}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M10 3.5 5.5 8 10 12.5" />
-              </svg>
-              <span>{t('settings.tab.extensions')}</span>
-            </button>
-            <span className={css.subviewSep} aria-hidden="true">/</span>
-            <span className={css.subviewTitle}>{title}</span>
-          </div>
+          <SettingsSubviewLead parent={t('settings.tab.extensions')} backLabel={t('extensions.back')}
+            title={title} onBack={() => { reset(); setActiveIntro(undefined) }} />
           <div className={css.controls}>
             {busy === name && <span role="status" className={css.detail}>{t('extensions.busy')}</span>}
             {canOpenInlineSettings && (

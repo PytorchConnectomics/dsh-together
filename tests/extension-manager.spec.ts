@@ -76,6 +76,16 @@ it('filters registry releases and refuses to replace a local link even after a p
   await expect(applyExtension(async () => ({ manager, bundles: [registry] }), plan!)).resolves.toBe('restart-required')
 })
 
+it('retries an unreachable registry with the approved mirror and keeps the exact inspected source', async () => {
+  const registry = 'https://registry.npmmirror.com/'
+  const packageName = '@harness-together/side-chat'
+  const inspect = vi.fn().mockResolvedValueOnce({ ok: true, value: { status: 'refused', problem: 'network' } }).mockResolvedValueOnce({ ok: true,
+    value: { status: 'accepted', name: packageName, version: '0.1.0', kind: 'registry', registry, bundle: true } })
+  const plan = await inspectPublished({ listBundles, inspect }, name, new AbortController().signal)
+  expect(inspect.mock.calls[1]?.[1]).toEqual({ registry })
+  expect(plan).toMatchObject({ registry, spec: `${packageName}@0.1.0` })
+})
+
 it('installs the inspected scoped release, never the unrelated unscoped registry package', async () => {
   const packageName = '@harness-together/side-chat'
   const registry = 'https://registry.npmjs.org/'

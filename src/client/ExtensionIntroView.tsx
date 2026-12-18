@@ -4,6 +4,8 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { getExtensionIntro, type RichBlock } from './extension-intro.ts'
 import type { IntroLocale } from './extension-illustrations.ts'
 import type { Extension } from './extension-manager.ts'
+import { IntelligentUiExample } from './IntelligentUiExample.tsx'
+import { uiExamples } from './locales.ts'
 import css from './ExtensionIntroView.module.css'
 
 const INLINE_TOKEN_RE = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/gu
@@ -106,6 +108,7 @@ export function ExtensionIntroView({
   const locale: IntroLocale = t('locale.code') === 'zh' ? 'zh' : 'en'
   const doc = getExtensionIntro(extension, locale)
   const [selectedFigure, setSelectedFigure] = useState(0)
+  const [values, setValues] = useState<Record<string, number>>({})
   const [zoomed, setZoomed] = useState(false)
 
   useEffect(() => {
@@ -123,6 +126,27 @@ export function ExtensionIntroView({
   }, [zoomed])
 
   const activeFigure = doc.gallery[selectedFigure] ?? doc.gallery[0]
+
+  const demo = activeFigure && 'range' in activeFigure ? activeFigure : undefined
+  const value = demo ? values[demo.id] ?? demo.range.initial : 0
+  const figure = demo ? (
+    <span className={css.svgFrame}><IntelligentUiExample id={demo.id} locale={locale} value={value} /></span>
+  ) : activeFigure && 'svg' in activeFigure ? (
+    // Only bundled static diagrams are inserted as markup.
+    <span className={css.svgFrame} dangerouslySetInnerHTML={{ __html: activeFigure.svg }} />
+  ) : null
+  const display = demo?.id === 'traffic' ? uiExamples[locale].traffic.days[value]
+    : demo?.id === 'moon' ? uiExamples[locale].moon.phases[value % 8]
+      : `${value}${demo?.id === 'budget' ? '%' : '°'}`
+  const control = demo && (
+    <label className={css.demoControl}>
+      {demo.control}
+      <input type="range" aria-label={demo.control} aria-valuetext={display}
+        min={demo.range.min} max={demo.range.max} value={value}
+        onChange={event => setValues({ ...values, [demo.id]: event.currentTarget.valueAsNumber })} />
+      <output data-example={demo.id}>{display}</output>
+    </label>
+  )
 
   return (
     <div className={css.root} data-extension-intro-body={extension}>
@@ -176,12 +200,9 @@ export function ExtensionIntroView({
             aria-label={`${title} · ${activeFigure.label} (${t('extensions.zoom')})`}
             onClick={() => setZoomed(true)}
           >
-            <span
-              className={css.svgFrame}
-              // Curated static SVG diagrams bundled from extension-illustrations.ts.
-              dangerouslySetInnerHTML={{ __html: activeFigure.svg }}
-            />
+            {figure}
           </button>
+          {control}
           <p className={css.caption}>{activeFigure.caption}</p>
         </section>
       )}
@@ -211,10 +232,8 @@ export function ExtensionIntroView({
                 {t('extensions.closePreview')}
               </button>
             </div>
-            <span
-              className={css.svgFrame}
-              dangerouslySetInnerHTML={{ __html: activeFigure.svg }}
-            />
+            {figure}
+            {control}
             <p className={css.caption}>{activeFigure.caption}</p>
           </div>
         </div>

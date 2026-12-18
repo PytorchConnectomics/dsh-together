@@ -2,14 +2,14 @@
  * The runtime group of one expanded Harness card. Level one is the detection
  * result with its refresh action; level two is the optional CLI install row;
  * level three is the manual path entry, a quiet disclosure that opens by itself
- * only when a path is saved or detection found nothing usable.
+ * when a path is saved or automatic installation is unavailable and detection failed.
  * @module dsh-federated-harness/client/RuntimeComponentSection
  */
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { IconRefreshOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ClaudeRuntime } from '../runtime-paths.ts'
-import type { HarnessRuntimeDetails } from '../contracts.ts'
+import type { ExternalHarnessId, HarnessRuntimeDetails } from '../contracts.ts'
 import type { FederatedRuntimeStatus } from '../invocations.ts'
 import { GLYPH_CHEVRON } from './glyphs.ts'
 import { Mark } from './Mark.tsx'
@@ -17,6 +17,15 @@ import css from './RuntimeComponent.module.css'
 import rows from './SettingsRows.module.css'
 
 type T = PropsLocale<'federatedHarness'>['t']
+
+/** Keep account setup external; a version check is not evidence of sign-in. */
+export function RuntimeSetupHint({ t, id, needsAuth }: { t: T; id: ExternalHarnessId; needsAuth: boolean }) {
+  return <div className={css.subrow}>
+    {needsAuth ? <p className={css.result} role="alert"><span className={css.resultMark}><StateDot state="warning" /></span>
+      {t('manage.modelsAuthRequired')}</p> : null}
+    <p className={css.note}>{t(id === 'codex' || id === 'claude' ? 'manage.accountConfig' : 'manage.accountOfficial')}</p>
+  </div>
+}
 
 const RUNTIME_TONE: Record<HarnessRuntimeDetails['status'], StateDotState> = {
   resolved: 'done',
@@ -171,8 +180,10 @@ export function RuntimePathEntry({ attention, ...editor }: PathEntryProps) {
 }
 
 /** Save a custom source only when its path is submitted; choosing a preset replaces both fields. */
-export function ClaudeRuntimeControl({ t, saved, canInstall, disabled, failed, save }: {
+export function ClaudeRuntimeControl({ t, saved, canInstall, missingSdk, wrapper, disabled, failed, save }: {
+  readonly wrapper?: boolean
   readonly canInstall: boolean
+  readonly missingSdk: boolean
   readonly t: T
   readonly saved: ClaudeRuntime | undefined
   readonly disabled: boolean
@@ -196,7 +207,13 @@ export function ClaudeRuntimeControl({ t, saved, canInstall, disabled, failed, s
           <option key={option} value={option}>{t(`manage.claudeSource.${option}`)}</option>)}
       </select>
     </div>
-    <p className={css.note}>{t(source === 'managed' && !canInstall ? 'manage.claudeInstallDisabled' : `manage.claudeHint.${source}`)}</p>
+    {source === 'sdk' && missingSdk ? <div className={css.plan}>
+      <span className={css.note}>{t('manage.claudeSdkMissing')}</span>
+      {canInstall ? <button type="button" className={rows.textButton} disabled={disabled}
+        onClick={() => save({ source: 'managed' })}>{t('manage.claudeUseManaged')}</button> : null}
+    </div> : <p className={css.note}>{t(source === 'managed' && !canInstall ? 'manage.claudeInstallDisabled' : `manage.claudeHint.${source}`)}</p>}
+    {source === 'system' && wrapper && canInstall && <button type="button" className={rows.textButton} disabled={disabled}
+      onClick={() => save({ source: 'managed' })}>{t('manage.claudeUseManaged')}</button>}
     {source === 'custom' ? <RuntimePathEditor key={path} id={`${id}-editor`} label={t('manage.claudePath')} kind="claude"
       t={t} saved={path} applied={path} failed={failed} disabled={disabled} save={value => save({ source: 'custom', path: value })} /> : null}
   </div>

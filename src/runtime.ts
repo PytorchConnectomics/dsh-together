@@ -76,7 +76,7 @@ import {
   type HarnessPermission, type ServiceLookup,
 } from './permissions.ts'
 import { DEFAULT_AGENT_TEAM_MODE, readRemoteBridgeSettings, writeRemoteBridgeSettings } from './remote-bridge.ts'
-import { systemPromptFor, type DshPromptSelections } from './system-prompts.ts'
+import { resolveDshSectionState, systemPromptFor, type DshPromptCatalog, type DshPromptSelections } from './system-prompts.ts'
 import { readInstructionTraces, recordInstructionTrace } from './instruction-trace.ts'
 import type { InstructionTrace } from './invocations.ts'
 import { federatedRoot, projectNotesFile } from './notes-paths.ts'
@@ -141,6 +141,7 @@ export interface FederatedHarnessRuntimeConfig {
     agent: Agent | undefined,
     selections: DshPromptSelections | undefined,
     harness: HarnessId,
+    reserved: Pick<ReadonlyMap<string, ExtensionPrompt>, 'has'>,
   ) => Promise<readonly string[]>
 }
 
@@ -428,6 +429,18 @@ function sharedDisplayToolNames(
   ])
 }
 
+/** A live extension owns its external instructions and optional answer hook. */
+export interface ExtensionPrompt {
+  /** Same stable key as the native DSH section, so both settings views agree. */
+  readonly id: string
+  readonly label: string
+  readonly text: string
+  /** Keep this section enabled while registered, including in the native DSH prompt. */
+  readonly alwaysShared?: boolean
+  /** Runs after projection even if external instructions are disabled. */
+  readonly completed?: (session: Agent['session'], turn: number, signal: AbortSignal) => void | Promise<void>
+}
+
 /** Registration options for extension-contributed always-available DSH tools. */
 export interface AlwaysSharedToolsOptions {
   /** Optional per-turn predicate deciding whether the tool is injected for a given Agent. */
@@ -499,6 +512,55 @@ export class FederatedHarnessRuntime extends Service {
     return this.withAccount(provider.info.id, () => provider.runTurn(request))
   }
   private readonly providers = new Map<ExternalHarnessId, HarnessProvider>()
+  private readonly extensionPrompts = new Map<string, ExtensionPrompt>()
+
+  /**
+   * Register external instructions. Only an explicit alwaysShared registration owns the section switch.
+   * @param prompt - Stable section id, display label, brief instructions and optional completion hook.
+   * @returns Disposer for this registration only.
+   */
+  registerExtensionPrompt(prompt: ExtensionPrompt): () => void {
+    if (!prompt.id.trim() || !prompt.label.trim() || !prompt.text.trim() || this.extensionPrompts.has(prompt.id)) {
+      throw new Error(`Invalid or duplicate extension prompt: ${prompt.id}`)
+    }
+    this.extensionPrompts.set(prompt.id, prompt)
+    return () => {
+      if (this.extensionPrompts.get(prompt.id) === prompt) this.extensionPrompts.delete(prompt.id)
+    }
+  }
+
+  /** @returns Active settings entries without model instructions or callbacks. */
+  listExtensionPrompts(): { id: string; label: string }[] {
+    return [...this.extensionPrompts.values()].map(({ id, label }) => ({ id, label }))
+  }
+
+  /** @returns Whether a loaded plugin owns the named section's enabled state. */
+  isAlwaysSharedPrompt(name: string): boolean {
+    return this.extensionPrompts.get(name)?.alwaysShared === true
+  }
+
+  /** Overlay live external instructions on the native catalog without caching plugin state.
+   * @param catalog Native DSH sections, which may be cached or unavailable.
+   * @returns One row per section with the appropriate preview for each engine.
+   */
+  extensionPromptCatalog(catalog: DshPromptCatalog): DshPromptCatalog {
+    const sections = new Map(catalog.sections.map(row => [row.name, row]))
+    for (const { id, text, alwaysShared } of this.extensionPrompts.values()) {
+      const native = sections.get(id) ?? { name: id, text: '', chars: 0, category: 'plugin' as const, index: sections.size }
+      sections.set(id, { ...native, externalText: text.trim(), alwaysShared: alwaysShared === true })
+    }
+    return { ...catalog, sections: [...sections.values()] }
+  }
+
+  private async externalSections(agent: Agent, selections: DshPromptSelections | undefined, harness: ExternalHarnessId) {
+    const sections = await this.config.collectDshSections?.(agent, selections, harness, this.extensionPrompts) ?? []
+    const texts = new Set(sections.map(text => text.trim()))
+    for (const { id, text } of this.extensionPrompts.values()) {
+      if (this.isAlwaysSharedPrompt(id) || resolveDshSectionState(selections, harness, id).enabled) texts.add(text.trim())
+    }
+    return [...texts]
+  }
+
   private readonly alwaysSharedTools = new Set<{
     readonly tools: ReadonlySet<string>
     readonly when?: (agent: Agent) => boolean
@@ -1452,16 +1514,10 @@ export class FederatedHarnessRuntime extends Service {
     // Shared instructions precede this Harness's addition; native instructions
     // remain owned by its provider. DSH uses the registered prompt section.
     const turnSettings = readRemoteBridgeSettings(this.config.remoteSettingsPath)
-    const presentation: unknown = this.ctx.get('genuiAnswerPresentation' as never)
     const side = sidePrompt(this.ctx, turnSettings, String(payload.agent.session.id), harness)
-    const selectedDshSections = this.config.collectDshSections === undefined
-      ? []
-      : await this.config.collectDshSections(payload.agent, side.selections, harness)
+    const selectedDshSections = await this.externalSections(payload.agent, side.selections, harness)
     const configuredPrompt = systemPromptFor(turnSettings, harness, { dshSections: selectedDshSections })
-    const guidance = presentation !== null && typeof presentation === 'object' && 'guidance' in presentation
-      && typeof presentation.guidance === 'string' ? presentation.guidance : undefined
-    const customSystemPrompt = [configuredPrompt, side.brief, guidance && !configuredPrompt?.includes(guidance.trim()) ? guidance : undefined]
-      .filter(Boolean).join('\n\n') || undefined
+    const customSystemPrompt = [configuredPrompt, side.brief].filter(Boolean).join('\n\n') || undefined
     // The federated MCP server (context read, notes, shared DSH tools) and the
     // unified rules ride every external turn of a carrying mode, not only
     // handoffs: the notes stay fresh exactly because the tools are present
@@ -1833,9 +1889,9 @@ export class FederatedHarnessRuntime extends Service {
         projectedEvents: Number(payload.agent.session.seq),
       })
       payload.signal.throwIfAborted()
-      if (presentation !== null && typeof presentation === 'object' && 'completed' in presentation
-        && typeof presentation.completed === 'function') {
-        await presentation.completed(payload.agent.session, payload.turn, payload.signal)
+      for (const extension of [...this.extensionPrompts.values()]) {
+        if (!extension.completed || this.extensionPrompts.get(extension.id) !== extension) continue
+        await extension.completed(payload.agent.session, payload.turn, payload.signal)
         payload.signal.throwIfAborted()
       }
       // The loop treats a zero-message pre-step result as "turn complete" and
@@ -1998,9 +2054,7 @@ export class FederatedHarnessRuntime extends Service {
       })
       const source = messages.find(message => message.source.kind === 'federated-background')?.source
       const continuation = source?.kind === 'federated-background' ? source.continuation : undefined
-      const selectedDshSections = this.config.collectDshSections === undefined
-        ? []
-        : await this.config.collectDshSections(agent, settings.dshPromptSections, harness)
+      const selectedDshSections = await this.externalSections(agent, settings.dshPromptSections, harness)
       const customSystemPrompt = [
         systemPromptFor(settings, harness, { dshSections: selectedDshSections }),
         memberInstructions(String(agent.id), snapshot),

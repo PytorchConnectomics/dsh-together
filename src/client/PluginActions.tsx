@@ -55,45 +55,22 @@ export function PluginActions({ t, saveStatus, loadExtensions }: PluginActionsPr
     pending.current = controller
     setState({ kind: 'checking' })
     setUpdatePhase({ kind: 'idle' })
-    let release: PluginRelease | undefined
     try {
+      const selfUpdate = loadExtensions ? await checkSelfUpdate(loadExtensions, PLUGIN_VERSION) : undefined
+      if (controller.signal.aborted) return
+      if (selfUpdate && selfUpdate.kind !== 'unsupported' && selfUpdate.kind !== 'unavailable') {
+        const version = selfUpdate.kind === 'ready' ? selfUpdate.plan.version
+          : selfUpdate.kind === 'current' ? selfUpdate.installed : selfUpdate.version
+        const release = pluginReleaseSchema.parse({ tag: `v${version}` })
+        setState({ kind: 'done', release, selfUpdate })
+        return
+      }
       const response = await fetch(PLUGIN_UPDATE_ROUTE, { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' })
       if (!response.ok) throw new Error(`Release lookup failed: HTTP ${response.status}`)
-      release = pluginReleaseSchema.parse(await response.json())
+      const release = pluginReleaseSchema.parse(await response.json())
+      if (!controller.signal.aborted) setState({ kind: 'done', release, ...(selfUpdate ? { selfUpdate } : {}) })
     } catch (error) {
-      // Closing settings cancels only this lookup; other failures fall back to host registry lookup when available.
       void error
-      if (controller.signal.aborted) {
-        if (pending.current === controller) pending.current = null
-        return
-      }
-    }
-
-    try {
-      if (release !== undefined) {
-        const latest = release.tag.replace(/^v/u, '')
-        const selfUpdate = loadExtensions && pluginUpdateState(PLUGIN_VERSION, latest) === 'available'
-          ? await checkSelfUpdate(loadExtensions, PLUGIN_VERSION)
-          : undefined
-        if (!controller.signal.aborted) setState({ kind: 'done', release, ...(selfUpdate ? { selfUpdate } : {}) })
-        return
-      }
-      if (loadExtensions) {
-        const selfUpdate = await checkSelfUpdate(loadExtensions, PLUGIN_VERSION)
-        if (controller.signal.aborted) return
-        if (selfUpdate.kind === 'ready') {
-          setState({ kind: 'done', release: { tag: `v${selfUpdate.plan.version}` }, selfUpdate })
-          return
-        }
-        if (selfUpdate.kind === 'restart-pending' || selfUpdate.kind === 'incompatible') {
-          setState({ kind: 'done', release: { tag: `v${selfUpdate.version}` }, selfUpdate })
-          return
-        }
-        if (selfUpdate.kind === 'current') {
-          setState({ kind: 'done', release: { tag: `v${selfUpdate.installed}` }, selfUpdate })
-          return
-        }
-      }
       if (!controller.signal.aborted) setState({ kind: 'failed' })
     } finally {
       if (pending.current === controller) pending.current = null
@@ -172,7 +149,6 @@ export function PluginActions({ t, saveStatus, loadExtensions }: PluginActionsPr
         {selfUpdate?.kind === 'restart-pending' && <span>{t('settings.plugin.restartPending', { version: selfUpdate.version })}</span>}
         {selfUpdate?.kind === 'incompatible' && <span>{t('settings.plugin.incompatible', { version: selfUpdate.version })}</span>}
         {selfUpdate?.kind === 'unsupported' && <span>{t('settings.plugin.unsupported')}</span>}
-        {selfUpdate?.kind === 'current' && updateState === 'available' && <span>{t('settings.plugin.publishing')}</span>}
         {updatePhase.kind === 'failed' && <span>{updatePhase.restoredFrom
           ? t('settings.plugin.rolledBack', { from: updatePhase.restoredFrom, detail: updatePhase.detail })
           : t('settings.plugin.updateFailed', { detail: updatePhase.detail })}</span>}

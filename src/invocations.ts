@@ -113,7 +113,7 @@ function parseRuntimeStatus(value: unknown): FederatedRuntimeStatus {
   let details: HarnessRuntimeDetails | undefined
   if (runtime !== undefined) {
     if (typeof runtime !== 'object' || runtime === null || Array.isArray(runtime)) throw new TypeError('expected local runtime details')
-    const { status, source, executable, version, sdkVersion } = runtime as Record<string, unknown>
+    const { status, source, executable, version, sdkVersion, windowsWrapper } = runtime as Record<string, unknown>
     if (status !== 'resolved' && status !== 'verified' && status !== 'unavailable' && status !== 'probe-failed') {
       throw new TypeError('unknown local runtime status')
     }
@@ -126,6 +126,7 @@ function parseRuntimeStatus(value: unknown): FederatedRuntimeStatus {
       ...(executable === undefined ? {} : { executable: parseString(executable) }),
       ...(version === undefined ? {} : { version: parseString(version) }),
       ...(sdkVersion === undefined ? {} : { sdkVersion: parseString(sdkVersion) }),
+      ...(windowsWrapper === undefined ? {} : { windowsWrapper: parseBoolean(windowsWrapper) }),
     }
   }
   return {

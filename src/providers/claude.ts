@@ -1,5 +1,5 @@
 import type { ClaudeRuntime } from '../runtime-paths.ts'
-import { claudeLaunchOptions, claudeVersion, resolveClaudeLaunch, type ClaudeLaunch } from './claude-launch.ts'
+import { claudeLaunchOptions, claudeVersion, hasClaudeDesktopCore, resolveClaudeLaunch, type ClaudeLaunch } from './claude-launch.ts'
 import { NativeQuotaCache, claudeQuota, type NativeQuotaSlot } from '../native-quota.ts'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -18,6 +18,7 @@ import type {
   SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk'
 import type { Context } from '@deepseek-ai/cordis'
+import { WindowsCliWrapper } from './codex-launch.ts'
 import { scrubbedParentEnv, type SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { claudeModelsFromSupported } from '../catalog.ts'
 import type {
@@ -458,7 +459,10 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
       }
       sdkVersion = await versionOf('./package.json')
       const launch = await this.resolveLaunch()
-      if (launch.source === 'sdk') return { status: 'resolved', source: 'sdk', sdkVersion, version: await versionOf('./manifest.json') }
+      if (launch.source === 'sdk') {
+        if (!hasClaudeDesktopCore(entry)) return { status: 'unavailable', source: 'sdk', sdkVersion }
+        return { status: 'resolved', source: 'sdk', sdkVersion, version: await versionOf('./manifest.json') }
+      }
       const { source, executable } = launch
       if (!probe) return { status: 'resolved', source, executable, sdkVersion }
       try {
@@ -470,7 +474,7 @@ export function connectionJobs(ctx: Pick<Context, 'get'>): ClaudeTaskJobRegistry
       }
     } catch (error) {
       this.ctx.logger.debug('Claude runtime inspection failed: %s', error)
-      return { status: 'unavailable', ...(sdkVersion === undefined ? {} : { sdkVersion }) }
+      return { status: 'unavailable', ...(error instanceof WindowsCliWrapper && { windowsWrapper: true }), ...(sdkVersion === undefined ? {} : { sdkVersion }) }
     }
   }
 

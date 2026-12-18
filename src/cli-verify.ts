@@ -22,6 +22,25 @@ function reportedVersion(line: string, expected: string): boolean {
     || word === `${expected}.` || word === `v${expected}.`)
 }
 
+/** Read a legacy managed version without a protocol handshake or a model session. */
+export async function installedCliVersion(ctx: Context, probe: ProbeConfig, executable: string, signal: AbortSignal) {
+  const cwd = await mkdtemp(join(tmpdir(), 'dsh-together-cli-version-'))
+  try {
+    const args = probe.kind === 'acp' && probe.product.id === 'grok' ? ['--no-auto-update'] : []
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)])
+    const child = ctx.subprocess.spawn({
+      argv: [executable, ...args, '--version'], cwd, signal: deadline, graceMs: probe.config.disposeGraceMs,
+      env: { HOME: cwd, USERPROFILE: cwd, CLAUDE_CONFIG_DIR: cwd, DISABLE_AUTOUPDATER: '1', OPENCODE_DISABLE_AUTOUPDATE: 'true' },
+      stdio: { stdin: 'ignore', stdout: { maxBytes: 2048 }, stderr: { maxBytes: 2048 } },
+    })
+    try {
+      const result = await child.done
+      deadline.throwIfAborted()
+      if (result.exitCode === 0) return /(?:^|\s)v?(\d+\.\d+\.\d+)\.?(?=\s|$)/u.exec(child.collected.stdout?.readFrom(0).text ?? '')?.[1]
+    } finally { child.terminate(); await child.waitForExit() }
+  } finally { await rm(cwd, { recursive: true, force: true }) }
+}
+
 /**
  * @param ctx - Host managed subprocess service.
  * @param probe - The same adapter configuration used for normal launches.
@@ -47,7 +66,7 @@ export async function verifyCli(ctx: Context, probe: ProbeConfig, executable: st
   }
   try {
     const launch = probe.kind === 'codex'
-      ? await resolveCodexLaunch({ ...probe.config, binaryPath: executable })
+      ? await resolveCodexLaunch({ ...probe.config, launchMode: 'system', binaryPath: executable })
       : probe.kind === 'acp' && probe.product.id === 'cursor'
         ? await resolveCursorLaunch(executable, probe.config.env)
         : { argv: [executable] as const, env: probe.config.env }

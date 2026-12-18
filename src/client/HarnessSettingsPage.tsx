@@ -2,8 +2,8 @@ import { ExtensionsPanel } from './ExtensionsPanel.tsx'
 import type { ExtensionActions } from './extension-manager.ts'
 import { TOGETHER_EXTENSION_SETTINGS_SLOT, type TogetherExtensionSettingsOwnerProps } from './extension-settings-contract.ts'
 /** Tabbed Harness settings on one row anatomy and the host's own controls. */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { IconSettingsOutlineRegular, IconSlidersTwoOutlineRegular, SegmentedTabs, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { IconSlidersTwoOutlineRegular, SegmentedTabs, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { HarnessQuotaLoader } from './HarnessQuota.tsx'
@@ -39,6 +39,39 @@ interface Props extends PropsLocale<'federatedHarness'>, ExtensionActions {
 
 const TABS = ['general', 'prompts', 'tools', 'team', 'approvals', 'extensions'] as const
 type Tab = typeof TABS[number]
+type PageDirection = 'forward' | 'back'
+
+/** Duration matching the CSS panel slide transition in HarnessSettings.module.css. */
+const PAGE_TRANSITION_MS = 240
+
+const GLYPH_PROMPTS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6.5h14M5 12h10M5 17.5h7"/><path d="M18.5 14v5M16 16.5h5"/></svg>'
+const GLYPH_EXTENSIONS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><path d="M16.75 13.75v6M13.75 16.75h6"/></svg>'
+
+const MOTION_ATTRIBUTE = 'data-dsh-style-plus-motion'
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
+
+/** Style Plus publishes its resolved preference; otherwise follow the system. */
+function motionReduced(): boolean {
+  if (typeof document !== 'undefined') {
+    const attr = document.body.getAttribute(MOTION_ATTRIBUTE)
+    if (attr === 'reduced') return true
+    if (attr === 'full') return false
+  }
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(REDUCED_MOTION).matches
+    : false
+}
+
+function subscribeMotion(notify: () => void) {
+  const media = window.matchMedia?.(REDUCED_MOTION)
+  const observer = new MutationObserver(notify)
+  observer.observe(document.body, { attributes: true, attributeFilter: [MOTION_ATTRIBUTE] })
+  media?.addEventListener('change', notify)
+  return () => {
+    observer.disconnect()
+    media?.removeEventListener('change', notify)
+  }
+}
 
 /**
  * Keep the host's scrolling column at a constant width and start every tab at
@@ -108,29 +141,146 @@ export function HarnessSettingsPage({
   )
   const id = useId()
   const [active, setActive] = useState<Tab>('general')
+  const pendingDirection = useRef<PageDirection | null>(null)
+  const reduced = useSyncExternalStore(subscribeMotion, motionReduced, () => true)
   const model = useHarnessSettings()
   const page = useStableScroller(active)
+  const tabWrapRef = useRef<HTMLDivElement | null>(null)
+  const indicatorRef = useRef<HTMLSpanElement | null>(null)
+  const pagesRef = useRef<HTMLDivElement | null>(null)
+  const leavingRef = useRef<HTMLDivElement | null>(null)
+  const leaveTimerRef = useRef<number | null>(null)
+
+  useLayoutEffect(() => {
+    const holder = leavingRef.current
+    return () => {
+      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current = null
+      holder?.replaceChildren()
+    }
+  }, [reduced, model.loading])
+
+  // Position the sliding accent underline beneath the active tab button.
+  useLayoutEffect(() => {
+    const wrap = tabWrapRef.current
+    const bar = indicatorRef.current
+    if (wrap === null || bar === null) return
+    const place = (instant: boolean) => {
+      const selected = wrap.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      if (selected === null) {
+        bar.style.opacity = '0'
+        return
+      }
+      const wrapBox = wrap.getBoundingClientRect()
+      const tabBox = selected.getBoundingClientRect()
+      if (tabBox.width === 0) return
+      const barWidth = Math.max(24, Math.min(44, Math.round(tabBox.width * 0.56)))
+      const x = Math.round((tabBox.left - wrapBox.left + (tabBox.width - barWidth) / 2) * 100) / 100
+      const y = Math.round((tabBox.bottom - wrapBox.top - 3) * 100) / 100
+      if (instant) bar.setAttribute('data-instant', '')
+      bar.style.setProperty('--tab-bar-x', `${x}px`)
+      bar.style.setProperty('--tab-bar-y', `${y}px`)
+      bar.style.setProperty('--tab-bar-w', `${barWidth}px`)
+      bar.style.opacity = '1'
+      if (instant) {
+        // Force a layout commit before lifting instant suppression so subsequent moves glide.
+        void bar.offsetWidth
+        bar.removeAttribute('data-instant')
+      }
+    }
+    const isInitial = !bar.hasAttribute('data-ready')
+    place(isInitial)
+    bar.setAttribute('data-ready', '')
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => place(false))
+    observer.observe(wrap)
+    return () => observer.disconnect()
+  }, [active])
+
+  const findPanel = (tab: Tab): HTMLElement | null => {
+    const targetId = `${id}-${tab}-panel`
+    const container = pagesRef.current
+    if (container === null) return null
+    for (let i = 0; i < container.children.length; i += 1) {
+      const child = container.children[i]
+      if (child instanceof HTMLElement && child.id === targetId) return child
+    }
+    return null
+  }
+
+  // Replay the incoming slide animation on the newly active panel without unmounting drafts.
+  useLayoutEffect(() => {
+    const enterDir = pendingDirection.current
+    pendingDirection.current = null
+    if (enterDir === null || reduced) return
+    const activePanel = findPanel(active)
+    if (activePanel === null) return
+    activePanel.removeAttribute('data-page-enter')
+    void activePanel.offsetWidth
+    activePanel.setAttribute('data-page-enter', enterDir)
+    const timer = window.setTimeout(() => {
+      activePanel.removeAttribute('data-page-enter')
+    }, PAGE_TRANSITION_MS + 40)
+    return () => {
+      window.clearTimeout(timer)
+      activePanel.removeAttribute('data-page-enter')
+    }
+  }, [active, reduced, id])
+
+  const pickTab = (next: Tab) => {
+    if (next === active) return
+    const direction: PageDirection = TABS.indexOf(next) > TABS.indexOf(active) ? 'forward' : 'back'
+    const currentPanel = findPanel(active)
+    const holder = leavingRef.current
+    if (currentPanel !== null && holder !== null && !reduced) {
+      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+      const still = currentPanel.cloneNode(true) as HTMLElement
+      still.removeAttribute('id')
+      still.removeAttribute('role')
+      still.removeAttribute('hidden')
+      still.removeAttribute('data-page-enter')
+      still.setAttribute('aria-hidden', 'true')
+      still.setAttribute('inert', '')
+      still.setAttribute('data-page-leave', direction)
+      holder.replaceChildren(still)
+      leaveTimerRef.current = window.setTimeout(() => {
+        still.remove()
+        leaveTimerRef.current = null
+      }, PAGE_TRANSITION_MS + 20)
+    }
+    pendingDirection.current = reduced ? null : direction
+    setActive(next)
+  }
+
   const marks = {
-    general: <IconSettingsOutlineRegular size={14} />,
-    prompts: <IconSlidersTwoOutlineRegular size={14} />,
+    general: <IconSlidersTwoOutlineRegular size={18} />,
+    prompts: <Mark svg={GLYPH_PROMPTS} />,
     tools: <Mark svg={GLYPH_RELAY} />,
     team: <Mark svg={GLYPH_MEMBER} />,
-    extensions: <IconSettingsOutlineRegular size={14} />,
+    extensions: <Mark svg={GLYPH_EXTENSIONS} />,
     approvals: <Mark svg={GLYPH_SHIELD} />,
   }
   const tabOf = (value: Tab): SegmentedTab<Tab> => ({
     value,
-    label: <span className={css.tabLabel}><span className={css.tabIcon} aria-hidden>{marks[value]}</span>{t(`settings.tab.${value}`)}</span>,
+    label: (
+      <span className={css.tabLabel}>
+        <span className={css.tabIcon} aria-hidden>{marks[value]}</span>
+        <span className={css.tabText}>{t(`settings.tab.${value}`)}</span>
+      </span>
+    ),
     id: `${id}-${value}-tab`,
     panelId: `${id}-${value}-panel`,
   })
   const items = [tabOf('general'), tabOf('prompts'), tabOf('tools'), tabOf('team'), tabOf('approvals'), tabOf('extensions')] as
     readonly [SegmentedTab<Tab>, ...SegmentedTab<Tab>[]]
   return (
-    <div className={css.page} ref={page}>
+    <div className={css.page} ref={page} data-reduced-motion={reduced || undefined}>
       <PluginActions t={t} {...(loadExtensions && { loadExtensions })} saveStatus={<SaveStatus t={t} onRetry={model.retry}
         state={model.error === 'save' ? 'failed' : model.saving ? 'saving' : model.saved ? 'saved' : 'idle'} />} />
-      <SegmentedTabs className={css.tabStrip} items={items} value={active} onChange={setActive} label={t('perm.nav')} />
+      <div className={css.tabStripWrap} ref={tabWrapRef}>
+        <SegmentedTabs className={css.tabStrip} items={items} value={active} onChange={pickTab} label={t('perm.nav')} />
+        <span className={css.tabIndicator} ref={indicatorRef} aria-hidden="true" />
+      </div>
       {model.error === 'team-conflict' && <div className={css.notice} role="alert">{t('team.conflict')}</div>}
       {model.error === 'load' ? (
         <div className={css.notice} role="alert" data-tone="error">
@@ -139,7 +289,8 @@ export function HarnessSettingsPage({
         </div>
       ) : null}
       {model.loading ? <div className={css.loading}><span className={css.spinner} role="status" aria-label={t('settings.loading')} /></div> : (
-        <div className={css.pages}>
+        <div className={css.pages} ref={pagesRef}>
+          <div className={css.leaving} ref={leavingRef} aria-hidden="true" />
           {active === 'extensions' && <div role="tabpanel" className={css.panel}
             id={`${id}-extensions-panel`} aria-labelledby={`${id}-extensions-tab`}>
             <ExtensionsPanel
@@ -155,25 +306,26 @@ export function HarnessSettingsPage({
           <div role="tabpanel" className={css.panel} hidden={active !== 'general'}
             id={`${id}-general-panel`} aria-labelledby={`${id}-general-tab`}>
             <HarnessManagePanel t={t} model={model} active={active === 'general'} loadModels={loadModels}
-              loadQuota={loadQuota} loadRuntime={loadRuntime} loadDshModels={loadDshModels} subscribeNativeCatalog={subscribeNativeCatalog} />
-            <HarnessAppearancePanel t={t} model={model} />
-            <div className={rows.row}>
-              <div className={rows.rowText}>
-                <span className={rows.rowTitle}>{t('settings.debug.title')}</span>
-                <span className={rows.rowDesc}>{t('settings.debug.detail')}</span>
+              loadQuota={loadQuota} loadRuntime={loadRuntime} loadDshModels={loadDshModels} subscribeNativeCatalog={subscribeNativeCatalog}>
+              <HarnessAppearancePanel t={t} model={model} />
+              <div className={rows.row}>
+                <div className={rows.rowText}>
+                  <span className={rows.rowTitle}>{t('settings.debug.title')}</span>
+                  <span className={rows.rowDesc}>{t('settings.debug.detail')}</span>
+                </div>
+                <Switch checked={model.settings.debugOutgoingInstructions === true}
+                  disabled={model.error === 'load'} label={t('settings.debug.title')}
+                  onChange={debugOutgoingInstructions => { model.save({ debugOutgoingInstructions }) }} />
               </div>
-              <Switch checked={model.settings.debugOutgoingInstructions === true}
-                disabled={model.error === 'load'} label={t('settings.debug.title')}
-                onChange={debugOutgoingInstructions => { model.save({ debugOutgoingInstructions }) }} />
-            </div>
+            </HarnessManagePanel>
           </div>
           <div role="tabpanel" className={css.panel} hidden={active !== 'prompts'}
             id={`${id}-prompts-panel`} aria-labelledby={`${id}-prompts-tab`}>
-            <SystemPromptsPanel t={t} model={model} />
+            <SystemPromptsPanel t={t} model={model} active={active === 'prompts'} />
           </div>
           <div role="tabpanel" className={css.panel} hidden={active !== 'tools'}
             id={`${id}-tools-panel`} aria-labelledby={`${id}-tools-tab`}>
-            <HandoffPanel t={t} model={model} />
+            <HandoffPanel t={t} model={model} active={active === 'tools'} />
           </div>
           <div role="tabpanel" className={css.panel} hidden={active !== 'approvals'}
             id={`${id}-approvals-panel`} aria-labelledby={`${id}-approvals-tab`}>

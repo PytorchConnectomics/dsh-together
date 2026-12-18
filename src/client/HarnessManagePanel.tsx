@@ -1,10 +1,11 @@
+import { SetupCenter, canPrepare } from './SetupCenter.tsx'
 import { isCliHarness } from '../cli-install-contract.ts'
 import { CliInstallControl } from './CliInstallControl.tsx'
-import { ClaudeRuntimeControl, RuntimeComponentSection, RuntimePathEntry, runtimePathNeedsAttention } from './RuntimeComponentSection.tsx'
+import { ClaudeRuntimeControl, RuntimeComponentSection, RuntimePathEntry, RuntimeSetupHint, runtimePathNeedsAttention } from './RuntimeComponentSection.tsx'
 import { EXTERNAL_HARNESS_IDS, isAcpHarness, isRuntimePathHarness } from '../harness-ids.ts'
 /** Per-Harness enablement, native model defaults, and new-conversation memory. */
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from 'react'
-import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { Button, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { resolveAppearance, resolveHarnessOrder, resolveModelOrder } from '../appearance.ts'
 import type { ExternalHarnessId, HarnessId, HarnessModelInfo } from '../contracts.ts'
@@ -18,6 +19,8 @@ import type { SubscribeNativeCatalog } from './model-catalog-events.ts'
 import { harnessIcon, modelIconFor } from './icons.ts'
 import { Mark } from './Mark.tsx'
 import type { HarnessSettingsModel } from './settingsState.ts'
+import { SettingsSubviewLead } from './SettingsSubviewLead.tsx'
+import subview from './ExtensionsPanel.module.css'
 import css from './SettingsRows.module.css'
 
 /** The same native model loader used by the conversation selector. */
@@ -27,6 +30,7 @@ export type HarnessModelLoader = (harness: string, refresh: ModelCatalogRefresh)
 export type HarnessRuntimeLoader = (harness: ExternalHarnessId, probe: boolean) => Promise<FederatedRuntimeStatus>
 
 interface Props extends PropsLocale<'federatedHarness'> {
+  readonly children: ReactNode
   readonly model: HarnessSettingsModel
   readonly active: boolean
   readonly loadModels: HarnessModelLoader
@@ -37,7 +41,7 @@ interface Props extends PropsLocale<'federatedHarness'> {
 }
 
 
-interface ModelState {
+export interface ModelState {
   readonly invalidated?: boolean
   readonly models: readonly HarnessModelInfo[]
   readonly loading: boolean
@@ -46,7 +50,7 @@ interface ModelState {
   readonly errorCode?: FederatedModelsResult['errorCode']
 }
 
-interface RuntimeState {
+export interface RuntimeState {
   readonly value?: FederatedRuntimeStatus | undefined
   readonly loading: boolean
   readonly failed: boolean
@@ -186,13 +190,25 @@ function ManageQuota({ id, active, catalog, loadModels, loadQuota, style, t }: {
  * @param props Locale, tab visibility, confirmed settings, and the host catalog, quota, and runtime services.
  * @returns The Harness management controls.
  */
-export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, loadRuntime, loadDshModels, subscribeNativeCatalog }: Props) {
+export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, loadRuntime, loadDshModels, subscribeNativeCatalog, children }: Props) {
   const [catalogs, setCatalogs] = useState<Partial<Record<ExternalHarnessId, ModelState>>>({})
   const [runtimes, setRuntimes] = useState<Partial<Record<ExternalHarnessId, RuntimeState>>>({})
   const [lifetime, setLifetime] = useState<AbortSignal>()
   const [expanded, setExpanded] = useState<ExternalHarnessId | 'dsh'>()
   const detailsId = useId()
-  const headingId = `${detailsId}-heading`
+  const [inGuide, setInGuide] = useState(false)
+  const panel = useRef<HTMLElement>(null)
+  const pendingFocus = useRef<'navigation' | 'engine' | null>(null)
+  const navigate = (guide: boolean, focus: 'navigation' | 'engine' = 'navigation') => {
+    pendingFocus.current = focus
+    setInGuide(guide)
+  }
+  useLayoutEffect(() => {
+    if (!pendingFocus.current) return
+    const selector = pendingFocus.current === 'engine' ? 'button[aria-expanded="true"]' : 'button'
+    pendingFocus.current = null
+    panel.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+  }, [inGuide])
   const [dshCatalog, setDshCatalog] = useState<ModelState>()
   const { settings } = model
   const { showQuota, quotaStyle } = resolveAppearance(settings.appearance)
@@ -240,8 +256,14 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
     }
     if (signal.aborted) return
     setRuntimes(current => ({ ...current, [id]: { value: status, loading: false, failed: false } }))
-    if (status.registered && probe && status.runtime?.status !== 'unavailable') await loadCatalog(id, true, signal)
-  }, [loadRuntime, loadCatalog])
+    if (!probe) return
+    void model.refreshDiscovery()
+    if (!status.registered || status.runtime?.status === 'unavailable' || status.runtime?.status === 'probe-failed') {
+      setCatalogs(current => ({ ...current, [id]: { models: [], loading: false, failed: false, invalidated: true } }))
+      return
+    }
+    await loadCatalog(id, true, signal)
+  }, [loadRuntime, loadCatalog, model.refreshDiscovery])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -269,19 +291,48 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
     }
   }
 
-  return (
-    <section className={`${css.rows} ${css.manageList}`} aria-labelledby={headingId}>
-      <h3 className={css.manageHeading} id={headingId}>{t('manage.heading')}</h3>
+  const expand = (id: HarnessId) => {
+    setExpanded(id)
+    if (id === 'dsh') {
+      if (!dshCatalog || dshCatalog.failed) void loadDshCatalog()
+      return
+    }
+    const applied = runtimes[id]?.value
+    const status = applied?.runtime?.status
+    const catalog = catalogs[id]
+    if (lifetime && applied?.registered && status !== 'unavailable' && status !== 'probe-failed' && (!catalog || catalog.failed)) {
+      void loadCatalog(id, false, lifetime)
+    }
+  }
+
+  if (inGuide) return <section ref={panel} className={subview.subview} aria-label={t('setup.guide')}>
+    <div className={subview.subviewHeader}>
+      <SettingsSubviewLead parent={t('settings.tab.general')} backLabel={t('setup.backGeneral')}
+        title={t('setup.guide')} onBack={() => navigate(false)} />
+    </div>
+    <div className={`${subview.subviewBody} ${css.rows} ${css.manageList}`}>
+      <SetupCenter t={t} model={model} order={order} runtimes={runtimes} catalogs={{ ...catalogs, dsh: dshCatalog }}
+        manage={id => { expand(id); navigate(false, 'engine') }}
+        disabled={disabled || !lifetime} probe={id => {
+          if (id === 'dsh') void loadDshCatalog()
+          else if (lifetime && !lifetime.aborted) void load(id, true, lifetime)
+        }} />
+    </div>
+  </section>
+
+  return <>
+    <section ref={panel} className={`${css.rows} ${css.manageList}`} aria-labelledby={`${detailsId}-heading`}>
+      <div className={css.manageHeading}>
+        <h3 id={`${detailsId}-heading`}>{t('setup.manage')}</h3>
+        <Button size="sm" variant="outline" onClick={() => navigate(true)}>{t('setup.guide')}</Button>
+      </div>
       {order.map(id => {
         if (id === 'dsh') return <div key={id} className={css.manageHarness} role="group" aria-label={t('harness.dsh')} {...cardDrag(id)}>
           <div className={css.manageHeader}>
             {dragHandle(id, t(`harness.${id}`))}
             <button type="button" className={css.manageDisclosure} aria-expanded={expanded === 'dsh'} aria-label={t('harness.dsh')}
               aria-controls={expanded === 'dsh' ? `${detailsId}-dsh` : undefined}
-              onClick={() => {
-                setExpanded(expanded === 'dsh' ? undefined : 'dsh')
-                if (expanded !== 'dsh' && (dshCatalog === undefined || dshCatalog.failed)) void loadDshCatalog()
-              }}>
+              onClick={() => expanded === 'dsh' ? setExpanded(undefined) : expand(id)}>
               <Mark svg={GLYPH_CHEVRON} className={css.manageChevron} />
               <Mark svg={harnessIcon('dsh')} className={css.mark} />
               <span className={css.rowTitle}>{t('harness.dsh')}</span>
@@ -298,12 +349,13 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
         const inspection = runtimes[id]
         const applied = inspection?.value
         const facts = applied?.runtime
+        const canInstall = isCliHarness(id) && canPrepare(id, applied, settings)
         const enabled = applied?.profileEnabled !== false && (settings.disabled?.[id] === undefined && facts !== undefined
           ? facts.status !== 'unavailable' : harnessAvailable(settings, id))
         const current = applied === undefined ? undefined
           : !applied.profileEnabled ? 'profile-disabled'
             : settings.disabled?.[id] === true ? 'disabled'
-              : facts?.status === 'unavailable' ? 'missing-cli'
+              : facts?.status === 'unavailable' ? canInstall ? 'setup' : 'missing-cli'
                 : !enabled ? 'disabled'
                   : applied.registered ? 'registered' : 'not-registered'
         const selected = settings.defaults?.[id]?.model ?? ''
@@ -318,18 +370,13 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
               {dragHandle(id, t(`harness.${id}`))}
               <button type="button" className={css.manageDisclosure} aria-expanded={expanded === id} aria-label={t(`harness.${id}`)}
                 aria-controls={expanded === id ? `${detailsId}-${id}` : undefined}
-                onClick={() => {
-                  setExpanded(expanded === id ? undefined : id)
-                  if (expanded !== id && lifetime !== undefined && applied?.registered === true && facts?.status !== 'unavailable'
-                    && (catalog === undefined || catalog.failed)) {
-                    void loadCatalog(id, false, lifetime)
-                  }
-                }}>
+                onClick={() => expanded === id ? setExpanded(undefined) : expand(id)}>
                 <Mark svg={GLYPH_CHEVRON} className={css.manageChevron} />
                 <Mark svg={harnessIcon(id)} className={css.mark} />
                 <span className={css.rowText}>
                   <span className={css.rowTitle}>{t(`harness.${id}`)}</span>
                   <span className={css.rowDesc}>{inspection?.failed ? t('manage.runtimeError')
+                    : facts?.windowsWrapper && applied?.profileEnabled && current !== 'disabled' ? t('manage.wrapperFound')
                     : current === undefined ? t('manage.runtime') : t(`manage.current.${current}`)}</span>
                 </span>
               </button>
@@ -346,21 +393,21 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                 nativePermissions={isAcpHarness(id)}
                 checkDisabled={applied?.profileEnabled === false || lifetime === undefined || inspection?.loading === true || catalog?.loading === true}
                 onCheck={() => { if (lifetime !== undefined) void load(id, true, lifetime) }}>
+                {facts?.windowsWrapper && <p className={css.rowDesc}>{t('manage.wrapperHint')}</p>}
                 {id === 'claude' && applied?.runtimePathEditable === true
                   && (isLocalRuntimeEditorHost(window.location.hostname) || isDesktopRuntimeEditor(window.location)) ? (
                   <ClaudeRuntimeControl key={claudeKey} t={t} saved={settings.claudeRuntime} canInstall={applied.cliInstallEnabled === true}
+                    missingSdk={facts?.status === 'unavailable' && facts.source === 'sdk'}
+                    wrapper={facts?.windowsWrapper === true}
                     disabled={disabled || inspection?.loading === true || catalog?.loading === true} failed={model.error === 'save'}
                     save={claudeRuntime => model.save({ claudeRuntime })} />
                 ) : null}
-                {isCliHarness(id) && applied?.cliInstallEnabled === true
-                  && (id === 'claude' ? settings.claudeRuntime?.source === 'managed' : settings.runtimePaths?.[id] === undefined)
-                  && (isLocalRuntimeEditorHost(window.location.hostname) || isDesktopRuntimeEditor(window.location)) ? (
-                  <CliInstallControl id={id} t={t}
+                {canInstall ? (
+                  <CliInstallControl id={id} t={t} missing={facts?.status === 'unavailable'}
                     disabled={disabled || lifetime === undefined || inspection?.loading === true || catalog?.loading === true}
                     onReady={() => {
                       if (lifetime !== undefined && !lifetime.aborted) {
                         void load(id, true, lifetime)
-                        void model.refreshDiscovery()
                       }
                     }} />
                 ) : null}
@@ -369,15 +416,18 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                   <RuntimePathEntry t={t}
                     label={`${t(`harness.${id}`)} ${t('manage.runtimePath')}`}
                     saved={settings.runtimePaths?.[id] ?? ''} applied={applied.appliedRuntimePath ?? ''}
-                    attention={runtimePathNeedsAttention(settings.runtimePaths?.[id] ?? '', facts?.status)}
+                    attention={!canInstall && runtimePathNeedsAttention(settings.runtimePaths?.[id] ?? '', facts?.status)}
                     kind={id === 'zcode' || id === 'cursor' ? id : 'cli'} disabled={disabled} failed={model.error === 'save'}
                     save={path => model.save({ runtimePaths: { [id]: path } })} />
                 ) : null}
+                {applied?.profileEnabled && facts && facts.status !== 'unavailable' && facts.status !== 'probe-failed' ? <RuntimeSetupHint t={t} id={id}
+                  needsAuth={catalog?.errorCode === 'authentication-required'} /> : null}
               </RuntimeComponentSection>
               <div className={css.row}>
                 <div className={css.rowText}>
                   <span className={css.rowTitle}>{t('manage.defaultModel')}</span>
-                  {catalog?.failed === true ? <p className={css.rowDesc}>{t(catalog.errorCode === 'authentication-required' ? 'manage.modelsAuthRequired' : 'manage.modelsError')}</p> : null}
+                  {catalog?.failed === true && (catalog.errorCode !== 'authentication-required' || !facts || facts.status === 'unavailable') ? <p className={css.rowDesc}>{t(catalog.errorCode === 'authentication-required' ? 'manage.modelsAuthRequired' : 'manage.modelsError')}</p> : null}
+                  {catalog && !catalog.loading && !catalog.failed && !catalog.invalidated && models.length === 0 ? <p className={css.rowDesc}>{t('catalog.empty')}</p> : null}
                   {catalog?.source === undefined ? null : <p className={css.rowDesc}>{t(`manage.catalog.${catalog.source}`)}</p>}
                 </div>
                 <div className={css.rowControl}>
@@ -427,5 +477,6 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
           onChange={value => { void model.save({ rememberSelection: value }) }} />
       </div>
     </section>
-  )
+    {children}
+  </>
 }

@@ -167,6 +167,7 @@ describe('settings plugin actions', () => {
     await render(zh, loadExtensions)
     expect(loadExtensions).not.toHaveBeenCalled()
     await check()
+    expect(fetcher).not.toHaveBeenCalled()
     expect(listVersions).toHaveBeenCalledWith(PLUGIN_PACKAGE_NAME, { registry: OFFICIAL_NPM_REGISTRY })
     const updateButton = buttons().find(button => button.textContent === `更新到 v${latest}`)
     expect(updateButton).toBeDefined()
@@ -178,7 +179,7 @@ describe('settings plugin actions', () => {
     expect(status()).toContain(`已更新到 v${latest}，重启 DSH 后生效。`)
   })
 
-  it('falls back to npm registry when GitHub lookup fails and reports host rollback on failure', async () => {
+  it('reports host rollback without requiring a GitHub lookup', async () => {
     const [major = '0'] = PLUGIN_VERSION.split('.')
     const latest = `${Number(major) + 1}.0.0`
     const listVersions = vi.fn(async () => ({
@@ -215,7 +216,7 @@ describe('settings plugin actions', () => {
     expect(container.querySelector('[role="status"]')?.getAttribute('data-error')).toBe('true')
   })
 
-  it('explains non-registry installs and npm publishing lag without offering a broken update button', async () => {
+  it('queries GitHub only for non-registry installs when npm has a definitive answer', async () => {
     const [major = '0'] = PLUGIN_VERSION.split('.')
     const latest = `${Number(major) + 1}.0.0`
     const listVersions = vi.fn(async () => ({
@@ -239,7 +240,8 @@ describe('settings plugin actions', () => {
       bundles: [{ name: PLUGIN_PACKAGE_NAME, enabled: true, version: PLUGIN_VERSION, source: PLUGIN_VERSION, update: 'registry' as const }],
     }))
     await check()
-    expect(status()).toContain(zh['settings.plugin.publishing'])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(status()).toContain(PLUGIN_VERSION)
     expect(buttons().some(button => button.textContent?.includes('更新到'))).toBe(false)
   })
 })

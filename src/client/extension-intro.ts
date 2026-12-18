@@ -25,6 +25,15 @@ export interface ExtensionIntroDoc {
 
 const DOCS: Record<IntroLocale, Record<Extension, Omit<ExtensionIntroDoc, 'name' | 'gallery'>>> = {
   zh: {
+    'dsh-intelligent-ui': {
+      tagline: '在回答中直接查看图表、操作交互控件',
+      summary: '渲染模型写出的图形和交互界面。阅读内联图形不需要配置额外模型。',
+      badges: ['SVG', 'OpenUI', 'HTML'],
+      blocks: [{ kind: 'steps', items: [
+        { title: '让第三方 Harness 主动画图', detail: '启用智能界面后，Together 自动共享绘图提示词、语法检查、预览和作品保存工具。模型可按需读取 `intelligent-ui` 技能。' },
+        { title: '给已有回答补图', detail: '自动生成界面默认关闭。开启后选择生成模型、展示方式和默认显示内容。' },
+      ] }],
+    },
     'dsh-side-chat': {
       tagline: '主对话专注推进，右侧栏随时深挖细节与审阅方案',
       summary: '在 DSH 官方右侧栏中挂载与主会话关联的**独立对话线程**。你可以边跑长任务边在侧栏追问原理、复核改动或拆解思路，并通过 `main_session_records` 工具按需查阅主对话记录，无需把冗长上下文全量复制过去。',
@@ -174,6 +183,15 @@ const DOCS: Record<IntroLocale, Record<Extension, Omit<ExtensionIntroDoc, 'name'
     },
   },
   en: {
+    'dsh-intelligent-ui': {
+      tagline: 'Read charts and use controls inside answers',
+      summary: 'Render diagrams and interactive tools written by the model. Inline rendering requires no extra model.',
+      badges: ['SVG', 'OpenUI', 'HTML'],
+      blocks: [{ kind: 'steps', items: [
+        { title: 'Guide external Harnesses', detail: 'Enabling Intelligent UI shares drawing instructions and available validation, preview and artifact tools through Together. Models can load the `intelligent-ui` skill on demand.' },
+        { title: 'Supplement answers', detail: 'Automatic generation is off by default. Enable it to choose a model, presentation and initial view.' },
+      ] }],
+    },
     'dsh-side-chat': {
       tagline: 'Keep the main thread focused while exploring details in the right sidebar',
       summary: 'Mounts an **independent conversation thread** linked to your active session inside DSH’s official right sidebar. Ask follow-ups, review changes, or brainstorm in parallel while `main_session_records` pulls exact main-session excerpts on demand without bloating context.',

@@ -156,11 +156,12 @@ describe('DSH prompt section controller', () => {
     ])
     let settings: SystemPromptSettings = {
       dshPromptSections: {
-        harnesses: { dsh: { 'tool:bash': 'off' } },
+        harnesses: { dsh: { 'tool:bash': 'off', 'plugin:extra': 'off' } },
       },
     }
     const controller = createDshPromptSectionController(env.ctx as never, {
       readSettings: () => settings,
+      isAlwaysSharedPrompt: name => name === 'plugin:extra',
     })
 
     const topAgent = env.makeAgent('session-top', { delegationDepth: 0 })
@@ -213,6 +214,8 @@ describe('DSH prompt section controller', () => {
     }
     expect(await controller.collectSelectedSectionsForHarness(agent as never, selections, 'codex'))
       .toEqual(['Identity for prod', 'Read tool'])
+    expect(await controller.collectSelectedSectionsForHarness(agent as never, selections, 'codex', new Set(['tool:read'])))
+      .toEqual(['Identity for prod'])
     expect(await controller.collectSelectedSectionsForHarness(agent as never, selections, 'grok'))
       .toEqual(['Identity for prod'])
     expect(await controller.collectSelectedSectionsForHarness(agent as never, selections, 'claude'))

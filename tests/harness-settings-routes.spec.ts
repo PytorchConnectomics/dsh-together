@@ -1,3 +1,5 @@
+import { DOWNLOAD_SETTINGS_ROUTE } from '../src/download-settings.ts'
+import { createDownloadNetwork } from '../src/public-download.ts'
 import { CLI_INSTALL_ROUTE, type CliInstallPlan, type CliInstallResult } from '../src/cli-install-contract.ts'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -90,7 +92,8 @@ describe('Harness settings routes', () => {
       presets: () => undefined,
     })
     dispose = registerControlRoutes(ctx, reviewer, { federatedRoot: join(root, 'federated-harness'), localHarnesses: async () => ['cursor'],
-      cliInstaller: { plan: cliPlan, install: cliInstall },
+      network: createDownloadNetwork(root, 1000),
+      cliInstaller: { plan: cliPlan, install: cliInstall, pending: async () => null, progress: () => null },
       checkPluginUpdate,
       refreshClaudeDiscovery,
       canSetRuntimePath: id => id === 'codex' || id === 'zcode' })
@@ -176,12 +179,31 @@ describe('Harness settings routes', () => {
     expect(stored).not.toHaveProperty('detectedHarnesses')
   })
 
+  it('restricts download diagnostics to authenticated local clients, fixed URLs and credential-free settings', async () => {
+    new Connection(ctx)
+    const local = { ...localBrowser, headers: { ...localBrowser.headers, cookie: 'session=allowed' } }
+    const post = (data: object) => call(DOWNLOAD_SETTINGS_ROUTE, 'POST', data, local)
+    expect((await call(DOWNLOAD_SETTINGS_ROUTE, 'GET')).status).toBe(405)
+    expect((await call(DOWNLOAD_SETTINGS_ROUTE, 'POST', { action: 'check' }, localBrowser)).status).toBe(403)
+    expect((await post({ action: 'check', url: 'https://example.org' })).status).toBe(400)
+    for (const address of ['http://foo:bar@localhost:1080', 'file:///private', 'http://localhost:0', 'http://localhost:99999']) {
+      expect((await post({ action: 'save', choice: { mode: 'manual', address } })).status).toBe(400)
+    }
+    const choice = { mode: 'manual', address: 'http://localhost:1080' }
+    expect((await post({ action: 'save', choice })).body).toEqual({ choice, proxy: 'manual' })
+    expect((await post({ action: 'status' })).body).toEqual({ choice, proxy: 'manual' })
+    expect((await post({ action: 'save', choice: { mode: 'direct' } })).body.proxy).toBe('direct')
+  })
+
   it('protects the CLI route and admits only a fixed Harness and confirmation token', async () => {
     new Connection(ctx)
     const local = { ...localBrowser, headers: { ...localBrowser.headers, cookie: 'session=allowed' } }
     const plan = { action: 'plan', harness: 'codex' }
     expect((await call(CLI_INSTALL_ROUTE, 'GET')).status).toBe(405)
     expect((await call(CLI_INSTALL_ROUTE, 'POST', plan, localBrowser)).status).toBe(403)
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...plan, action: 'pending' }, localBrowser)).status).toBe(403)
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...plan, action: 'pending' }, local)).status).toBe(200)
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...plan, action: 'pending', ticket: 'bad' }, local)).status).toBe(400)
     expect((await call(CLI_INSTALL_ROUTE, 'POST', plan, { ...local, headers: { ...local.headers, origin: 'https://example.test' } })).status).toBe(403)
     expect((await call(CLI_INSTALL_ROUTE, 'POST', plan, { ...local, socket: { remoteAddress: '192.0.2.1' } })).status).toBe(403)
     expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...plan, command: 'custom' }, local)).status).toBe(400)
@@ -194,6 +216,11 @@ describe('Harness settings routes', () => {
     const ticket = '2fc31df7-1878-4f96-af04-6821f36ee189'
     const desktop = { socket: local.socket, headers: { host: local.headers.host, 'content-type': 'application/json',
       cookie: local.headers.cookie, [DESKTOP_RUNTIME_PATH_HEADER]: '1' } }
+    const progress = { ...plan, action: 'progress' }
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', progress, desktop)).status).toBe(400)
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...progress, ticket }, localBrowser)).status).toBe(403)
+    expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...progress, ticket }, desktop)).status).toBe(200)
+    expect(cliInstall).not.toHaveBeenCalled()
     expect((await call(CLI_INSTALL_ROUTE, 'POST', { action: 'install', harness: 'codex', ticket }, desktop)).status).toBe(200)
     expect(cliInstall).toHaveBeenCalledWith('codex', ticket)
   })

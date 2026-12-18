@@ -1,0 +1,82 @@
+name: 反馈与求助 / Feedback and support
+description: 报告问题、建议功能或咨询安装与使用。 / Report a bug, request a feature, or get help with setup and usage.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        中文或英文填写即可，无需翻译。 / Write in Chinese or English. No translation needed.
+
+        提交前请从日志和截图中移除密钥、令牌和私人对话。 / Remove API keys, tokens, and private conversations from logs and screenshots before posting.
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 类别 / Category
+      options:
+        - 问题反馈 / Bug report
+        - 功能建议 / Feature request
+        - 安装与使用问题 / Installation and usage help
+        - 其他 / Other
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: duplicate-check
+    attributes:
+      label: 提交前确认 / Before submitting
+      options:
+        - label: 我已搜索[现有 Issue](https://github.com/shkzhang/dsh-together/issues?q=is%3Aissue)（包括已关闭的），未发现重复。 / I searched [open and closed issues](https://github.com/shkzhang/dsh-together/issues?q=is%3Aissue) and found no duplicate.
+          required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统 / Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - 其他（请在描述中注明） / Other (specify in the description)
+        - 与系统无关 / Not OS-specific
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: DSH Together 插件版本 / DSH Together plugin version
+      description: |
+        查看「设置 → 智能体引擎」顶部的版本号。未安装或与版本无关时填 `N/A`。
+
+        See the top of **Settings → Agent engines**. Enter `N/A` if not installed or not relevant.
+      placeholder: "v0.1.19"
+    validations:
+      required: true
+
+  - type: input
+    id: extension-version
+    attributes:
+      label: 扩展功能名称和版本 / Extension name and version
+      description: |
+        仅涉及扩展时填写。在「设置 → 智能体引擎 → 扩展功能」中打开对应扩展查看版本号。
+
+        Only if an extension is involved. Open it under **Settings → Agent engines → Extensions** to find its version.
+      placeholder: 增强目标 / Goal Plus v0.1.2
+
+  - type: input
+    id: environment
+    attributes:
+      label: DeepSeek Harness 版本与相关引擎 / DeepSeek Harness version and engine
+      placeholder: DSH 0.3.0-rc.4 · Codex
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述或功能建议 / Description or feature request
+      description: |
+        - **问题反馈**：如何复现？预期和实际结果分别是什么？ / **Bug:** What steps reproduce it? What did you expect, and what happened instead?
+        - **功能建议**：想解决什么问题？希望如何改进？ / **Feature:** What problem would this solve? How should it work?
+        - **安装与使用**：尝试了哪些操作？在哪一步遇到困难？ / **Help:** What did you try, and where did you get stuck?
+      placeholder: 可附上脱敏后的报错、日志或截图。 / You can include redacted error messages, logs, or screenshots.
+    validations:
+      required: true

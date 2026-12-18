@@ -16,7 +16,7 @@ import { AcpConnection, AcpRequestError, acpObject } from './acp-connection.ts'
 import { askAcpForm } from './acp-elicitation.ts'
 import { prepareAcpRules } from './acp-instructions.ts'
 import { openAcpMcpHttp } from './acp-mcp-http.ts'
-import { resolveHostExecutable } from './codex-launch.ts'
+import { resolveHostExecutable, WindowsCliWrapper } from './codex-launch.ts'
 import { resolveCursorLaunch, type CursorLaunch } from './cursor-launch.ts'
 import { readCursorCliQuota } from './cursor-quota.ts'
 import { readStandaloneCliQuota } from './quota-cli.ts'
@@ -388,7 +388,7 @@ export class AcpManagedProvider implements HarnessProvider {
   async inspectRuntime(probe: boolean): Promise<HarnessRuntimeDetails> {
     let launch: CursorLaunch
     try { launch = await this.resolveLaunch() }
-    catch { return { status: 'unavailable' } }
+    catch (error) { return { status: 'unavailable', ...(error instanceof WindowsCliWrapper && { windowsWrapper: true }) } }
     const { executable, source } = launch
     if (!probe) return { executable, source, status: 'resolved' }
     let child: SubprocessHandle | undefined

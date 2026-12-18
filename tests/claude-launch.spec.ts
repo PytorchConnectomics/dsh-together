@@ -2,7 +2,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { claudeLaunchOptions, resolveClaudeLaunch } from '../src/providers/claude-launch.ts'
+import { claudeLaunchOptions, hasClaudeDesktopCore, resolveClaudeLaunch } from '../src/providers/claude-launch.ts'
+
+it.each(['win32', 'darwin'] as const)('checks the optional %s executable, not just the SDK manifest', platform => {
+  for (const arch of ['arm64', 'x64'] as const) {
+    const resolver = vi.fn(() => process.execPath)
+    expect(hasClaudeDesktopCore('', { platform, arch }, resolver)).toBe(true)
+    expect(resolver).toHaveBeenCalledWith(`@anthropic-ai/claude-agent-sdk-${platform}-${arch}/claude${platform === 'win32' ? '.exe' : ''}`)
+    expect(hasClaudeDesktopCore('', { platform, arch }, () => { throw Object.assign(new Error('missing'), { code: 'MODULE_NOT_FOUND' }) })).toBe(false)
+  }
+})
 
 it('resolves SDK, PATH, managed and explicit sources independently and notices upgrades at the same path', async () => {
   const root = await mkdtemp(join(tmpdir(), 'together-claude-'))

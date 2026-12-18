@@ -16,6 +16,8 @@ The settings page shares one confirmed document and sends field-level patches. P
 
 Delivery uses the current agent's registered `present` tool and the normal DSH execution pipeline. The manifest is written before the external provider starts. An unavailable delivery tool is not advertised; an optional-sharing preference does not disable automatic delivery. Remote SSH MCP servers are not automatically attached. Explicit provider launch support and user-owned MCP configuration remain untouched; the [provider translation and remembered-selection decision](../architecture/2026-09-21-federated-harness-mcp-injection-and-selection-memory.md) still owns those mechanisms.
 
+Extensions register a stable section ID, label and brief instructions with `federatedHarness.registerExtensionPrompt` and dispose the registration on unload. External engines opt in through shared selections and per-engine overrides. The registered text replaces the same native section for external turns to avoid duplicate instructions. Completion callbacks are independent so disabling prompt sharing does not suppress separately enabled post-processing.
+
 ## Alternatives considered
 
 **Replacing native system prompts or instruction files** would erase product identity or affect unrelated conversations. Additions retain product ownership and remain editable in DSH.

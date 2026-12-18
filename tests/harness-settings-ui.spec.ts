@@ -1,3 +1,4 @@
+import { DOWNLOAD_SETTINGS_ROUTE } from '../src/download-settings.ts'
 import type { NativeQuota } from '../src/native-quota.ts'
 // @vitest-environment jsdom
 import { CLI_INSTALL_ROUTE } from '../src/cli-install-contract.ts'
@@ -6,7 +7,7 @@ import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AUTO_APPROVE_SETTINGS_ROUTE, BRIDGE_SETTINGS_ROUTE, SHARED_TOOLS_CATALOG_ROUTE } from '../src/invocations.ts'
+import { AUTO_APPROVE_SETTINGS_ROUTE, BRIDGE_SETTINGS_ROUTE, PROMPT_SECTIONS_CATALOG_ROUTE, SHARED_TOOLS_CATALOG_ROUTE } from '../src/invocations.ts'
 import { DEFAULT_SYSTEM_PROMPT } from '../src/system-prompts.ts'
 import type { RemoteBridgeSettings } from '../src/remote-bridge.ts'
 import { HarnessSelector, type HarnessSelectorProps } from '../src/client/HarnessSelector.tsx'
@@ -133,6 +134,7 @@ describe('Harness settings interactions', () => {
   let failModels: boolean
   let failDshModels: boolean
   let policyOverrides: Partial<Record<ExternalHarnessId, FederatedRuntimeStatus>>
+  let managedPrompt: boolean
   let catalogReads: number
   const patches: Partial<RemoteBridgeSettings>[] = []
   const loadModels = vi.fn<HarnessModelLoader>(async (harness: string) => failModels
@@ -168,12 +170,18 @@ describe('Harness settings interactions', () => {
     failDshModels = false
     policyOverrides = {}
     loadRuntime.mockClear()
+    managedPrompt = false
     catalogReads = 0
     patches.length = 0
     loadModels.mockClear()
     readQuota.mockReset().mockResolvedValue({ status: 'unsupported' })
     loadDshModels.mockClear()
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === DOWNLOAD_SETTINGS_ROUTE) {
+        const request = JSON.parse(String(init?.body))
+        return Response.json({ choice: request.choice ?? { mode: 'auto' }, proxy: 'system',
+          ...(request.action === 'check' && { checks: { npm: false, mirror: true, github: false, cursor: true, antigravity: false } }) })
+      }
       if (url === BRIDGE_SETTINGS_ROUTE) {
         if (init?.method !== 'POST') return Response.json(failLoad ? {} : { settings, teamRevision }, { status: failLoad ? 500 : 200 })
         const { expectedTeamRevision, ...patch } = JSON.parse(String(init.body)) as Partial<RemoteBridgeSettings> & { expectedTeamRevision?: string }
@@ -195,6 +203,11 @@ describe('Harness settings interactions', () => {
         return Response.json({ ...settings, ...(patch.team ? { teamRevision } : {}) })
       }
       if (url === MODEL_INSIGHTS_ROUTE) return Response.json(publicSnapshot)
+      if (url === PROMPT_SECTIONS_CATALOG_ROUTE) {
+        if (!managedPrompt) return Response.json({ source: 'live', sections: [] })
+        return Response.json({ source: 'live', sections: [{ name: 'intelligent-ui:openui', category: 'plugin',
+          index: 0, text: 'Native guidance', chars: 15, externalText: 'Brief guidance', alwaysShared: true }] })
+      }
       if (url === SHARED_TOOLS_CATALOG_ROUTE) {
         catalogReads++
         return Response.json({ automaticallyShared: (settings.team?.members.length ?? 0) > 0
@@ -233,6 +246,126 @@ describe('Harness settings interactions', () => {
     })) })
   }
 
+  function guideEntry() {
+    return find<HTMLButtonElement>('[id$="-general-panel"] h3 + button')
+  }
+
+  async function openGuide() {
+    const button = guideEntry()
+    expect(button.textContent).toBe(zh['setup.guide'])
+    await click(button)
+  }
+
+  async function returnToGeneral() {
+    await click(find<HTMLButtonElement>(`button[aria-label="${zh['setup.backGeneral']}"]`))
+  }
+
+  it('opens with nine selectable engines, no remote probes, and a check for only the selected engine', async () => {
+    await render()
+    const readsBeforeGuide = readQuota.mock.calls.length
+    await openGuide()
+    expect([...container.querySelectorAll('[data-engine]')].map(card => card.getAttribute('data-engine'))).toEqual([
+      'dsh', 'codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'antigravity', 'grok',
+    ])
+    expect(find('[data-engine="codex"]').getAttribute('aria-pressed')).toBe('true')
+    expect(container.textContent).toContain(zh['setup.proxy.system'])
+    expect(container.textContent).toContain('CC Switch')
+    expect(container.querySelector('button[aria-expanded][aria-label="Codex"]')).toBeNull()
+    expect(loadModels).not.toHaveBeenCalled()
+    expect(readQuota.mock.calls.length).toBe(readsBeforeGuide)
+    await click(find('[data-engine="claude"]'))
+    expect(patches).toEqual([])
+    expect(loadRuntime.mock.calls.every(([, probe]) => !probe)).toBe(true)
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['manage.check'])!)
+    expect(loadRuntime).toHaveBeenLastCalledWith('claude', true)
+    expect(loadModels.mock.calls).toEqual([['claude', true]])
+    await click(find('[data-engine="dsh"]'))
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['manage.check'])!)
+    expect(loadDshModels).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain(zh['setup.listHint'])
+  })
+
+  it('keeps engine selection through network failures and saves only validated proxy choices', async () => {
+    await render()
+    await openGuide()
+    await click(find('[data-engine="zcode"]'))
+    const button = (label: string) => [...container.querySelectorAll('button')].find(b => b.textContent === label)!
+    await click(button(zh['setup.view']))
+    expect(container.textContent).toContain(zh['setup.githubHint'])
+    expect(container.textContent).toContain(zh['setup.cursorHint'])
+    expect(container.textContent).toContain(zh['setup.antigravityHint'])
+    expect(container.textContent).toContain(zh['setup.reachable'])
+    expect(container.textContent).toContain(zh['setup.unreachable'])
+    await click(button(zh['setup.retry']))
+    await tab(zh['setup.advanced'])
+    await click(button(zh['setup.mode.manual']))
+    expect(button(zh['setup.save']).disabled).toBe(true)
+    await change(find<HTMLInputElement>(`input[aria-label="${zh['setup.address']}"]`), 'http://localhost:8888')
+    await click(button(zh['setup.save']))
+    expect(fetch).toHaveBeenCalledWith(DOWNLOAD_SETTINGS_ROUTE, expect.objectContaining({
+      body: JSON.stringify({ action: 'save', choice: { mode: 'manual', address: 'http://localhost:8888' } }),
+    }))
+    await click(button(zh['setup.back']))
+    expect(find('[data-engine="zcode"]').getAttribute('aria-pressed')).toBe('true')
+    expect(loadModels).not.toHaveBeenCalled()
+  })
+
+  it('offers quick setup only for the selected installable component and retains the external sign-in path', async () => {
+    policyOverrides.copilot = { registered: true, enabledAtLoad: true, profileEnabled: true, cliInstallEnabled: true, runtime: { status: 'unavailable' } }
+    await render()
+    await openGuide()
+    await click(find('[data-engine="copilot"]'))
+    expect(container.textContent).toContain(zh['manage.cliPrepare'])
+    expect(container.textContent).toContain(zh['manage.accountOfficial'])
+    await click(find('[data-engine="zcode"]'))
+    expect(container.textContent).not.toContain(zh['manage.cliPrepare'])
+    expect(patches).toEqual([])
+  })
+
+  it('applies the system motion setting to both navigation and panels, including mid-slide changes', async () => {
+    const media = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal('matchMedia', () => media)
+    await render()
+    await tab('提示词')
+    expect(find('[data-page-enter]').getAttribute('data-page-enter')).toBe('forward')
+    await tab('常规')
+    expect(container.querySelectorAll('[data-page-leave]')).toHaveLength(1)
+    expect(find('[data-page-leave]').getAttribute('data-page-leave')).toBe('back')
+    await act(async () => {
+      media.matches = true
+      media.dispatchEvent(new Event('change'))
+    })
+    expect(find('[data-reduced-motion]').querySelector('[role="tablist"]')).not.toBeNull()
+    expect(container.querySelector('[data-page-enter], [data-page-leave]')).toBeNull()
+    await tab('提示词')
+    expect(container.querySelector('[data-page-enter], [data-page-leave]')).toBeNull()
+    await act(async () => {
+      media.matches = false
+      media.dispatchEvent(new Event('change'))
+    })
+    expect(container.querySelector('[data-reduced-motion], [data-page-enter], [data-page-leave]')).toBeNull()
+  })
+
+  it.each([true, false])('uses Style Plus overrides until removed (system reduced: %s)', async matches => {
+    const attr = 'data-dsh-style-plus-motion'
+    const previous = document.body.getAttribute(attr)
+    vi.stubGlobal('matchMedia', () => Object.assign(new EventTarget(), { matches }))
+    try {
+      document.body.setAttribute(attr, matches ? 'full' : 'reduced')
+      await render()
+      await tab('提示词')
+      expect(container.querySelector('[data-reduced-motion]') !== null).toBe(!matches)
+      expect(container.querySelectorAll('[data-page-enter], [data-page-leave]')).toHaveLength(matches ? 2 : 0)
+      await act(async () => { document.body.removeAttribute(attr) })
+      expect(container.querySelector('[data-reduced-motion]') !== null).toBe(matches)
+      await tab('常规')
+      expect(container.querySelectorAll('[data-page-enter], [data-page-leave]')).toHaveLength(matches ? 0 : 2)
+    } finally {
+      if (previous === null) document.body.removeAttribute(attr)
+      else document.body.setAttribute(attr, previous)
+    }
+  })
+
   it('previews and persists the general appearance choices together', async () => {
     await render()
     const panel = find<HTMLElement>(`[aria-label="${zh['appearance.title']}"]`)
@@ -258,11 +391,50 @@ describe('Harness settings interactions', () => {
     expect(option('insight.layout.table').disabled).toBe(true)
   })
 
-  it('opens General with the engine configuration heading above appearance controls', async () => {
+  it('keeps the guide out of General until opened and returns focus from its subpage', async () => {
     await render()
     const general = find<HTMLElement>('[id$="-general-panel"]')
-    expect(general.firstElementChild?.querySelector('h3')?.textContent).toBe(zh['manage.heading'])
-    expect(general.children[1]?.getAttribute('aria-label')).toBe(zh['appearance.title'])
+    expect(general.querySelector('h3')?.textContent).toBe(zh['setup.manage'])
+    expect(general.querySelectorAll('h3 + button')).toHaveLength(1)
+    expect(general.querySelectorAll('button[aria-expanded]')).toHaveLength(9)
+    expect(general.textContent).toContain(zh['manage.memory.rowTitle'])
+    expect(general.querySelector('[role="tablist"], [data-engine]')).toBeNull()
+    expect(general.textContent).toContain(zh['settings.debug.title'])
+    expect(loadRuntime.mock.calls).toEqual(EXTERNAL_HARNESS_IDS.map(id => [id, false]))
+    expect(fetch).not.toHaveBeenCalledWith(DOWNLOAD_SETTINGS_ROUTE, expect.anything())
+    await openGuide()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(zh['setup.backGeneral'])
+    expect(general.querySelector(`[aria-label="${zh['appearance.title']}"]`)).toBeNull()
+    expect(general.textContent).not.toContain(zh['settings.debug.title'])
+    await tab(zh['setup.advanced'])
+    expect(general.querySelector('button[aria-expanded]')).toBeNull()
+    expect(general.textContent).not.toContain(zh['manage.memory.rowTitle'])
+    expect(general.textContent).not.toContain(zh['setup.manage'])
+    await returnToGeneral()
+    expect(document.activeElement).toBe(guideEntry())
+    expect(general.querySelectorAll('button[aria-expanded]')).toHaveLength(9)
+    expect(general.textContent).toContain(zh['manage.memory.rowTitle'])
+    expect(loadRuntime).toHaveBeenCalledTimes(EXTERNAL_HARNESS_IDS.length)
+    expect(general.querySelector('[role="tablist"], [data-engine]')).toBeNull()
+    expect(general.querySelector(`[aria-label="${zh['appearance.title']}"]`)).not.toBeNull()
+    await openGuide()
+    expect(general.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(zh['setup.quick'])
+    expect(patches).toEqual([])
+  })
+
+  it('opens the selected engine in General from quick setup and preserves it on back', async () => {
+    await render()
+    await openGuide()
+    await click(find('[data-engine="claude"]'))
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['setup.more'])!)
+    const selected = () => find<HTMLButtonElement>(`button[aria-expanded="true"][aria-label="${zh['harness.claude']}"]`)
+    expect(document.activeElement).toBe(selected())
+    expect(container.querySelector('[data-engine]')).toBeNull()
+    expect(loadModels.mock.calls).toEqual([['claude', false]])
+    await openGuide()
+    await returnToGeneral()
+    expect(selected()).toBeTruthy()
+    expect(patches).toEqual([])
   })
 
   it('shows available native quotas on collapsed engine rows without waiting for other adapters', async () => {
@@ -298,11 +470,11 @@ describe('Harness settings interactions', () => {
     expect(quota('antigravity')).toBeNull()
     expect(quota('copilot')).toBeNull()
     expect(card('codex').querySelector('[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
-    const appearance = find<HTMLElement>(`[aria-label="${zh['appearance.title']}"]`)
-    await click(appearance.querySelector<HTMLButtonElement>(`button[aria-label="${zh['appearance.sector']}"]`)!)
+    const appearance = () => find<HTMLElement>(`[aria-label="${zh['appearance.title']}"]`)
+    await click(appearance().querySelector<HTMLButtonElement>(`button[aria-label="${zh['appearance.sector']}"]`)!)
     expect(quota('codex')?.dataset.quotaStyle).toBe('sector')
     const reads = readQuota.mock.calls.length
-    await click(appearance.querySelector<HTMLInputElement>('input[type=checkbox]')!)
+    await click(appearance().querySelector<HTMLInputElement>('input[type=checkbox]')!)
     expect(container.querySelector('[data-quota-style]')).toBeNull()
     expect(readQuota).toHaveBeenCalledTimes(reads)
   })
@@ -333,10 +505,9 @@ describe('Harness settings interactions', () => {
 
   it('saves card drag and keyboard order for both model picker layouts', async () => {
     await render()
-    const heading = find<HTMLElement>('[id$="-general-panel"] h3')
     const card = (id: typeof HARNESS_IDS[number]) => find<HTMLElement>(`[role="group"][aria-label="${zh[`harness.${id}`]}"]`)
     const handle = (id: typeof HARNESS_IDS[number]) => card(id).querySelector<HTMLButtonElement>('button[draggable]')!
-    const cardOrder = () => [...heading.parentElement!.querySelectorAll(':scope > [role="group"]')]
+    const cardOrder = () => [...card('dsh').parentElement!.querySelectorAll(':scope > [role="group"]')]
       .map(el => el.getAttribute('aria-label'))
     expect(cardOrder()).toEqual(HARNESS_IDS.map(id => zh[`harness.${id}`]))
     const event = { clientY: -1, dataTransfer: { setData: vi.fn(), effectAllowed: 'none', dropEffect: 'none' } }
@@ -1347,6 +1518,45 @@ describe('Harness settings interactions', () => {
     expect(props.command).toHaveBeenCalledWith('/harness antigravity fixture-a low')
   })
 
+  it('explains a Windows Claude wrapper and offers a managed copy without running the script', async () => {
+    settings = { dshRemoteMode: 'native', claudeRuntime: { source: 'system' } }
+    policyOverrides.claude = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true,
+      transport: 'managed-sdk', runtime: { status: 'unavailable', windowsWrapper: true } }
+    await render()
+    await openHarness(zh['harness.claude'])
+    expect(container.textContent).toContain(zh['manage.wrapperHint'])
+    await click([...container.querySelectorAll('button')].find(button => button.textContent === zh['manage.claudeUseManaged'])!)
+    expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'managed' } })
+    expect(container.textContent).toContain(zh['manage.cliPrepare'])
+  })
+
+  it('does not offer confirmation for a stale mirror version', async () => {
+    policyOverrides.codex = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true }
+    const original = fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== CLI_INSTALL_ROUTE) return original(url, init)
+      return Response.json(JSON.parse(String(init?.body)).action === 'pending' ? null
+        : { kind: 'older', channel: 'npmmirror', version: '0.1.220', current: '1.0.112' })
+    })
+    await render()
+    await openHarness('Codex')
+    await click([...container.querySelectorAll('button')].find(button => button.textContent === zh['manage.cliCheck'])!)
+    expect(container.textContent).toContain('npmmirror · 0.1.220 < 1.0.112')
+    expect(container.textContent).not.toContain(zh['manage.cliConfirm'])
+    expect(container.textContent).toContain(zh['manage.cliCheck'])
+  })
+
+  it('offers the managed source when the SDK optional desktop package is missing', async () => {
+    policyOverrides.claude = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true,
+      transport: 'managed-sdk', runtime: { status: 'unavailable', source: 'sdk', sdkVersion: '0.3.346' } }
+    await render()
+    await openHarness(zh['harness.claude'])
+    expect(container.textContent).toContain(zh['manage.claudeSdkMissing'])
+    await click([...container.querySelectorAll('button')].find(button => button.textContent === zh['manage.claudeUseManaged'])!)
+    expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'managed' } })
+    expect(container.textContent).toContain(zh['manage.cliPrepare'])
+  })
+
   it('separates SDK and CLI versions and saves the four Claude sources', async () => {
     policyOverrides.claude = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true,
       transport: 'managed-sdk', runtime: { status: 'resolved', source: 'sdk', sdkVersion: '0.3.346', version: '2.1.346' } }
@@ -1376,6 +1586,58 @@ describe('Harness settings interactions', () => {
     expect(container.textContent).not.toContain(zh['manage.runtimePathRestart'])
   })
 
+  it('distinguishes unsupported proxy settings from a retryable release lookup failure', async () => {
+    policyOverrides.codex = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true,
+      cliInstallEnabled: true, runtime: { status: 'unavailable' } }
+    const original = fetch
+    let error = 'unsupported-proxy'
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== CLI_INSTALL_ROUTE) return original(url, init)
+      return JSON.parse(String(init?.body)).action === 'pending' ? Response.json(null) : Response.json({ error }, { status: 503 })
+    })
+    await render()
+    await openHarness('Codex')
+    const prepare = () => [...container.querySelectorAll('button')].find(item => item.textContent === zh['manage.cliPrepare'])!
+    await click(prepare())
+    expect(container.textContent).toContain(zh['manage.cliResult.unsupported-proxy'])
+    error = 'unavailable'
+    await click(prepare())
+    expect(container.textContent).toContain(zh['manage.cliResult.plan-failed'])
+    expect(container.textContent).not.toContain(zh['manage.cliResult.unsupported-proxy'])
+  })
+
+  it('shows progress for the confirmed build only and stops polling after the result', async () => {
+    policyOverrides.codex = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true }
+    const ticket = '2fc31df7-1878-4f96-af04-6821f36ee189'
+    const original = fetch
+    const outcome = Promise.withResolvers<Response>()
+    const polls: unknown[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== CLI_INSTALL_ROUTE) return original(url, init)
+      const data = JSON.parse(String(init?.body))
+      if (data.action === 'pending') return Response.json(null)
+      if (data.action === 'plan') return Response.json({ kind: 'install', url: 'https://example.org/', channel: 'npm', version: '1.2.3', ticket })
+      if (data.action === 'install') return outcome.promise
+      polls.push(data)
+      return Response.json({ phase: 'downloading', received: 1048576, total: 2097152, mirror: true })
+    })
+    await render()
+    await openHarness('Codex')
+    const button = (label: string) => [...container.querySelectorAll('button')].find(item => item.textContent === label)!
+    await click(button(zh['manage.cliCheck']))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      await click(button(zh['manage.cliConfirm']))
+      await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(polls).toEqual([{ action: 'progress', harness: 'codex', ticket }])
+      expect(container.textContent).toContain('npmmirror · 1.0 / 2.0 MiB · 2.0 MiB/s')
+      await act(async () => { outcome.resolve(Response.json({ status: 'timeout' })) })
+      expect(container.textContent).toContain(zh['manage.cliResult.timeout'])
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+      expect(polls).toHaveLength(1)
+    } finally { vi.useRealTimers() }
+  })
+
   it('offers the exact CLI build for confirmation before installing and rechecking models', async () => {
     policyOverrides.codex = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true }
     const ticket = '2fc31df7-1878-4f96-af04-6821f36ee189'
@@ -1384,6 +1646,7 @@ describe('Harness settings interactions', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (url !== CLI_INSTALL_ROUTE) return original(url, init)
       const data = JSON.parse(String(init?.body))
+      if (data.action === 'pending') return Response.json(null)
       requests.push(data)
       return data.action === 'plan' ? Response.json({ kind: 'install', url: 'https://developers.openai.com/codex/cli/',
         channel: 'npm · @openai/codex', version: '1.2.3', ticket })
@@ -1408,6 +1671,37 @@ describe('Harness settings interactions', () => {
     expect(container.textContent).toContain(zh['manage.cliResult.ready'])
     expect(loadRuntime).toHaveBeenLastCalledWith('codex', true)
     expect(loadModels).toHaveBeenLastCalledWith('codex', true)
+  })
+
+  it('offers automatic setup before a manual path and rechecks the downloaded build after external sign-in', async () => {
+    policyOverrides.copilot = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true,
+      cliInstallEnabled: true, runtime: { status: 'unavailable' } }
+    const ticket = '2fc31df7-1878-4f96-af04-6821f36ee189'
+    const actions: string[] = []
+    const original = fetch
+    let waiting = false
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== CLI_INSTALL_ROUTE) return original(url, init)
+      const { action } = JSON.parse(String(init?.body))
+      actions.push(action)
+      if (action === 'pending') return Response.json(waiting ? { kind: 'resume', version: '1.2.3', ticket } : null)
+      if (action === 'plan') return Response.json({ kind: 'install', version: '1.2.3', ticket, url: 'https://docs.github.com/', channel: 'npm' })
+      waiting = !waiting
+      return Response.json({ status: waiting ? 'authentication-required' : 'ready', version: '1.2.3' })
+    })
+    await render()
+    await openHarness(zh['harness.copilot'])
+    const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === label)!
+    expect(button(zh['manage.runtimePathAdvanced']).getAttribute('aria-expanded')).toBe('false')
+    await click(button(zh['manage.cliPrepare']))
+    await click(button(zh['manage.cliConfirm']))
+    expect(container.textContent).toContain(zh['manage.cliPendingHint'])
+    await openHarness(zh['harness.copilot'])
+    await openHarness(zh['harness.copilot'])
+    expect(container.textContent).toContain(zh['manage.cliPendingHint'])
+    await click(button(zh['manage.cliRecheck']))
+    expect(actions).toEqual(['pending', 'plan', 'install', 'pending', 'pending', 'install'])
+    expect(container.textContent).toContain(zh['manage.cliResult.ready'])
   })
 
   it('does not offer CLI installation when an explicit path is saved', async () => {
@@ -1441,6 +1735,7 @@ describe('Harness settings interactions', () => {
     loadModels.mockResolvedValueOnce({ ok: false, error: 'ACP request failed (-32000)', errorCode: 'authentication-required' })
     await click(find<HTMLButtonElement>('[aria-label="Codex 检测并刷新"]'))
     expect(container.textContent).toContain(zh['manage.modelsAuthRequired'])
+    expect(container.textContent).toContain('CC Switch')
     expect(container.textContent).not.toContain('ACP request failed')
     expect([...find<HTMLSelectElement>('#federated-default-codex').options].map(option => option.value)).toContain('codex-native-model')
   })
@@ -1754,7 +2049,8 @@ describe('Harness settings interactions', () => {
 
     // Open Goal Plus rich-text introduction
     const introButtons = [...panel.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === '介绍')
-    expect(introButtons).toHaveLength(3)
+    expect(introButtons).toHaveLength(4)
+    expect(panel.textContent).toContain('智能界面')
     await click(introButtons[2]!)
     const introView = panel.querySelector<HTMLElement>('[data-extension-intro="dsh-goal-plus"]')
     expect(introView).not.toBeNull()
@@ -1801,6 +2097,33 @@ describe('Harness settings interactions', () => {
     expect(panel.textContent).not.toContain('dsh_tool_present')
     expect(panel.textContent).not.toMatch(/remote_exec|remote_read_file|远程工作区工具|远程工具模式/)
     expect(catalogReads).toBe(1)
+  })
+
+  it('shows plugin-managed prompts as locked in the prompt selector and matrix, without a second switch', async () => {
+    managedPrompt = true
+    settings.dshPromptSections = { shared: { 'intelligent-ui:openui': false }, harnesses: { codex: { 'intelligent-ui:openui': 'off' } } }
+    await render()
+    await tab('交接与工具')
+    expect(container.textContent).not.toContain('扩展提示词')
+    expect(container.querySelector('input[aria-label="Intelligent UI"]')).toBeNull()
+    await tab('提示词')
+    const control = find<HTMLInputElement>('input[aria-label="统一 · intelligent-ui:openui"]')
+    expect(control.checked).toBe(true)
+    expect(control.disabled).toBe(true)
+    expect(container.textContent).toContain('随插件启用')
+    const press = async (label: string) => click([...container.querySelectorAll('button')].find(b => b.textContent === label)!)
+    await press('预览')
+    expect(container.textContent).toContain('Brief guidance')
+    await press('批量矩阵')
+    const cells = [...container.querySelectorAll<HTMLButtonElement>('button[aria-pressed][aria-label*="intelligent-ui:openui"]')]
+    expect(cells.length).toBeGreaterThan(1)
+    expect(cells.every(cell => cell.disabled && cell.getAttribute('aria-pressed') === 'true')).toBe(true)
+    await press('清空筛选的统一勾选')
+    await tab('扩展功能')
+    managedPrompt = false
+    await tab('提示词')
+    expect(container.textContent).not.toContain('随插件启用')
+    expect(patches).toEqual([])
   })
 
   it('finds and shares a single built-in web tool by name', async () => {

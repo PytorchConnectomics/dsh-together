@@ -43,6 +43,14 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 <table>
   <tr>
     <td width="64%" valign="top">
+      <p><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · Quick setup, Intelligent UI and tool approvals</strong></p>
+      <ul>
+        <li><strong>Quick setup</strong>: Open Agent engines → General → Setup guide to detect existing components or confirm a version to install. Track downloads, test individual sources and configure a proxy. New installations no longer bundle Codex. Prepare the pinned version on demand for compatibility mode. If sign-in is required, use the vendor’s tool and recheck in the guide.</li>
+        <li><strong>Four optional extensions</strong>: Install and enable Side Chat, Smart Titles, Goal Plus and the new <strong>Intelligent UI</strong> under Extensions. Intelligent UI displays charts, SVG diagrams and interactive controls in replies and shares the relevant instructions and tools with external engines while enabled.</li>
+        <li><strong>Tool approvals</strong>: Fixed DSH 0.3 preset tools such as <code>read</code> and <code>bash</code> being misclassified as third-party tools. Native tools follow host policy. Same-name overrides and unclassified third-party tools still require review. Thanks to <a href="https://github.com/sudomarcma">@sudomarcma</a> for <a href="https://github.com/shkzhang/dsh-together/pull/5">PR #5</a>.</li>
+      </ul>
+      <p>Have a question or suggestion? Use the <a href="https://github.com/shkzhang/dsh-together/issues/new?template=feedback.yml">bilingual feedback form</a>. Remove sensitive information from logs and screenshots before posting.</p>
+      <hr />
       <p><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>New Extensions: Goal Plus &amp; Smart Titles + Rich Extension Overviews</strong></p>
       <p>Open <strong>Settings → Agent engines → Extensions</strong> to browse <strong>rich-text overviews with zoomable theme-adaptive illustrations</strong> and install or configure official extensions in one click:</p>
       <ul>
@@ -173,6 +181,8 @@ Configure reusable specialist roles across Claude Code, DSH, and Codex — while
 
 ### 5. Native Appearance, Engine Ordering & DSH Tool Sharing
 
+Tabs and panels in Agent engines follow the Style Plus motion preference or, when unset, the system setting. Turning on reduced motion stops transitions immediately without discarding prompt drafts.
+
 <table>
   <tr>
     <td width="34%" valign="top">
@@ -198,7 +208,11 @@ Full functionality requires DSH `0.2.2-rc.5` or a compatible version. Tools is o
 
 ### 1. Install the Plugin
 
-**Option A: Install via DSH CLI (Recommended)**
+**Option A: Install in Desktop (recommended)**
+
+In **DeepSeek Harness Desktop**, open **Plugins → Add plugin**, enter `dsh-harness-together`, install and enable it (restart Desktop if prompted).
+
+**Option B: If you already use the DSH CLI**
 
 ```sh
 dsh plugin add dsh-harness-together
@@ -206,20 +220,19 @@ dsh plugin add dsh-harness-together
 dsh plugin --profile web add dsh-harness-together
 ```
 
-**Option B: Install in Desktop UI**
+### 2. Connect an engine
 
-In **DeepSeek Harness Desktop**, open **Plugins → Add plugin**, enter `dsh-harness-together`, install and enable it (restart Desktop if prompted).
+1. In **Settings → Agent Engine → General → Setup guide → Quick setup**, select an engine card. If it is already installed, choose **Detect and refresh**. Claude Code defaults to the SDK companion CLI. ZCode uses its separately installed desktop app.
+2. If a component is missing, choose **Prepare automatically**, review the channel and version, then **Install this version**. On Windows and macOS you do not need a terminal, Node.js or npm to prepare a supported build. For a separate Claude Code installation, select **Managed by Together** first.
+3. If needed, sign in with the publisher’s app or tool. You can also configure a provider for Codex or Claude Code with [CC Switch](https://ccswitch.io). Return to **Detect and refresh**. If setup is waiting for your account, choose **Recheck and activate** without downloading again.
 
-### 2. Connect Your Agents (Pick One Path)
-
-- **✅ Already using Codex, Claude Code, Cursor, OpenCode, Copilot, Antigravity, Grok, or ZCode?**
-  Claude Code defaults to the CLI bundled with the Agent SDK and uses your existing login or gateway settings. No separate CLI is required. To update the CLI independently, open **Settings → Agent Engine → General → Claude Code → Runtime component** and choose the system CLI, a Together-managed copy, or a custom path. ZCode uses its desktop app. For other engines, install and sign in to the official CLI.
-- **🚀 Haven't set up third-party harnesses yet?**
-  Follow each agent's official quickstart, or use **[CC-Switch](https://github.com/farion1231/cc-switch)** ([ccswitch.io](https://ccswitch.io)) — the open-source desktop configurator for Claude Code, Codex, OpenCode, DeepSeek Harness, and more — to configure API providers, MCP, Skills, and Prompts in one click without hand-editing config files.
+Component checks do not establish account access. Together does not sign you in. If Windows finds only a `.cmd` or `.bat` launcher, select a native `.exe` or a managed copy. For slow downloads, check progress and speed in the guide and open **Network diagnostics** to test each source. See the [download, proxy and platform notes](docs/README.md#install).
 
 The optional `dsh-cc-switch` plugin switches host-wide Codex or Claude Code direct profiles under **Settings → CC Switch** for every conversation sharing that configuration. Together works without it. Active tasks, unclaimed output or probes on the affected engine block switching. When idle, Together releases old connections and clears that engine’s model and quota caches. Switching in CC Switch does not interrupt running tasks. With the plugin connected, Together checks the profile before the next native turn or model lookup and releases stale connections first. Check other host processes and external terminals separately.
 
-Under **Settings → Agent engines → Extensions**, check Side Chat and Smart Titles status. Toggle each plugin or open its settings in place here. Inspect and confirm `@harness-together/side-chat` or `@harness-together/smart-titles` from npm, or choose a trusted local directory. Enable the plugin after installation. Stable updates are available for eligible registry installations only. Update linked copies in their original directory. Both extensions are optional. Compatible `dsh-side-chat` versions offer main conversation records only to linked side chats. Disable `main_session_records` under Handoff & Tools or turn off `side-chat:assistant` for a specific engine under Prompts.
+Under **Settings → Agent engines → Extensions**, manage Side Chat, Smart Titles, Goal Plus and Intelligent UI. All are optional. Select a trusted local directory or inspect and confirm a registry package, then enable it. Stable updates are available for eligible registry installations only. Update linked copies in their original directory. Compatible `dsh-side-chat` versions offer main conversation records only to linked side chats. Disable `main_session_records` under Handoff & Tools or turn off `side-chat:assistant` for a specific engine under Prompts.
+
+**Intelligent UI** shares one configuration across Extensions and the plugin detail page. While enabled, `intelligent-ui:openui` stays checked and locked under Prompts (Managed by plugin). External engines receive brief instructions and can load the `intelligent-ui` skill on demand. Together automatically shares `artifact`, `genui_validate` and, when available, `genui_preview`. Disabling the plugin removes these registrations without rewriting personal settings. Automatic generation remains off by default. Other extensions can use `federatedHarness.registerExtensionPrompt({ id, label, text, alwaysShared: true })` and `federatedHarness.registerAlwaysSharedTools(names)` with `ctx.effect` to scope both registrations to the plugin lifetime.
 
 ### 3. Switch Mid-Conversation
 Start any conversation as usual. Whenever you want another engine, open the model picker (or type `/harness`), pick your target agent & model, and send your next message in the **same thread**.

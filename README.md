@@ -43,6 +43,14 @@
 <table>
   <tr>
     <td width="64%" valign="top">
+      <p><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · 快速接入引擎、智能界面与工具审批修复</strong></p>
+      <ul>
+        <li><strong>快速接入</strong>：在「智能体引擎 → 常规 → 使用向导」中检测已有组件，或确认版本后安装。下载时可查看进度、诊断各个来源并设置代理。新安装不再捆绑 Codex；兼容模式可按需准备固定版本。需要登录时，请在官方工具中完成，再回到向导重新检测。</li>
+        <li><strong>四个可选扩展</strong>：在「扩展功能」按需安装并启用侧边对话、智能标题、增强目标和新增的<strong>智能界面</strong>。智能界面支持在回答中展示图表、SVG 示意图和交互控件，启用后自动向外部引擎共享相关提示和工具。</li>
+        <li><strong>工具审批</strong>：修复 DSH 0.3 预设中的 <code>read</code>、<code>bash</code> 等原生工具被误判为第三方工具的问题。原生工具继续遵循宿主策略，同名覆盖和未分类的第三方工具仍需审查。感谢 <a href="https://github.com/sudomarcma">@sudomarcma</a> 提交 <a href="https://github.com/shkzhang/dsh-together/pull/5">PR #5</a>。</li>
+      </ul>
+      <p>遇到问题或有新建议？请使用<a href="https://github.com/shkzhang/dsh-together/issues/new?template=feedback.yml">中英文反馈表</a>，提交前请移除日志和截图中的敏感信息。</p>
+      <hr />
       <p><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>扩展功能上新「增强目标」与「智能标题」+ 富文本配图介绍</strong></p>
       <p>前往 <strong>设置 → 智能体引擎 → 扩展功能</strong> 即可查看各扩展的<strong>富文本图文介绍</strong>（支持配图切换与放大预览）并一键安装或管理：</p>
       <ul>
@@ -173,6 +181,8 @@ Codex 完成源码修改并跑通 `npm test`，紧接着切回 DSH 在原对话�
 
 ### 5. 原生外观动效、引擎排序与 DSH 工具共享
 
+智能体引擎设置页的标签和面板切换遵循 Style Plus 的动效偏好，未指定时跟随系统。启用「减少动态效果」会立即停止切换动画，不影响提示词草稿。
+
 <table>
   <tr>
     <td width="34%" valign="top">
@@ -198,7 +208,11 @@ Codex 完成源码修改并跑通 `npm test`，紧接着切回 DSH 在原对话�
 
 ### 第一步：安装插件
 
-**方式一：DSH 命令行一键安装（推荐）**
+**方式一：桌面端安装（推荐）**
+
+打开 **DeepSeek Harness Desktop → 插件 → 添加插件**，输入包名 `dsh-harness-together` 安装并启用（如提示重启，重新打开 Desktop 即可）。
+
+**方式二：已使用 DSH 命令行的用户**
 
 ```sh
 dsh plugin add dsh-harness-together
@@ -206,20 +220,19 @@ dsh plugin add dsh-harness-together
 dsh plugin --profile web add dsh-harness-together
 ```
 
-**方式二：桌面端图形界面安装**
+### 第二步：接入一个引擎
 
-打开 **DeepSeek Harness Desktop → 插件 → 添加插件**，输入包名 `dsh-harness-together` 安装并启用（如提示重启，重新打开 Desktop 即可）。
+1. 打开 **设置 → 智能体引擎 → 常规 → 使用向导 → 快速接入**，选择一张引擎卡片。已有组件可直接点击 **检测并刷新**。Claude Code 默认使用 SDK 配套版，ZCode 使用单独安装的桌面应用。
+2. 缺少组件时，点击 **自动准备组件**，核对渠道和版本后 **确认安装**。Windows 和 macOS 会自动匹配平台包，无需先安装 Node.js、npm 或打开终端。Claude Code 如需独立安装，先选择 **Together 托管版**。
+3. 如需登录，在对应的官方应用或工具中完成；Codex、Claude Code 也可用 [CC Switch](https://ccswitch.io) 配置供应商。返回点击 **检测并刷新**。若显示「组件已下载，等待外部配置」，点击 **重新检测并启用** 即可，无需再次下载。
 
-### 第二步：准备你想用的引擎（二选一）
-
-- **✅ 如果你已经在用 Codex、Claude Code、Cursor、OpenCode、Copilot、Antigravity、Grok 或 ZCode：**
-  Claude Code 默认使用插件内置 Agent SDK 的配套核心，沿用本机登录或网关配置，无需另装 CLI。要独立升级核心，在 **设置 → 智能体引擎 → 常规 → Claude Code → 运行组件** 选择系统 CLI、Together 托管版或手动指定路径。ZCode 直接使用桌面应用；其他引擎请安装并登录对应的官方 CLI。
-- **🚀 如果你还没有配置过第三方 Harness：**
-  可以参考各引擎的官方文档完成安装登录，或者直接使用高星开源工具 **[CC-Switch](https://github.com/farion1231/cc-switch)**（[ccswitch.io](https://ccswitch.io)）——一键切换 API 供应商，统一管理 Claude Code、Codex、OpenCode、DeepSeek Harness 等工具的 MCP、Skills 与提示词，不用手改 JSON / TOML / YAML 配置文件。
+组件验证不代表账号可用。Together 不代为登录。Windows 若只找到 `.cmd` 或 `.bat` 启动脚本，请选原生 `.exe` 或使用托管版。下载慢时可在向导中查看进度和速度，打开 **网络诊断** 分别检查各个来源；[下载源、代理和平台限制](docs/README.zh.md#install)见使用手册。
 
 可选的独立插件 `dsh-cc-switch` 在 **设置 → CC Switch** 中切换宿主机的 Codex 或 Claude Code 直连配置，影响所有共用该配置的对话。Together 不依赖它。切换时若对应引擎有任务、待续接输出或探测，Together 会拒绝切换；空闲时会释放旧连接并清除该引擎的模型和额度缓存。在 CC Switch 中直接切换不会中断旧任务；插件联动时，Together 在下一次原生任务或模型查询前核对当前配置，变化后先释放旧连接。其他宿主进程和外部终端需要单独检查。
 
-在 **设置 → 智能体引擎 → 扩展功能** 查看侧边对话（Side Chat）和智能标题（Smart Titles）的状态，可直接启停插件、在面板内打开扩展设置，从 npm 检查并确认安装 `@harness-together/side-chat` 或 `@harness-together/smart-titles`，也可选择可信本地目录。安装后需手动启用。仅对 DSH 标为可更新的注册表安装提供稳定版更新；本地链接请更新原目录。两个扩展均非必需。兼容的 `dsh-side-chat` 仅为已关联的侧边对话提供主对话记录。可在「交接与工具」关闭 `main_session_records`，也可在提示词设置中为指定引擎关闭 `side-chat:assistant`。
+在 **设置 → 智能体引擎 → 扩展功能** 管理侧边对话、智能标题、增强目标和智能界面。扩展均为可选项。可选择可信本地目录或检查并确认注册表中的包，安装后手动启用。仅注册表安装且 DSH 标为可更新的插件支持稳定版更新；本地链接请更新原目录。兼容的 `dsh-side-chat` 仅为已关联的侧边对话提供主对话记录。可在「交接与工具」关闭 `main_session_records`，也可在提示词设置中为指定引擎关闭 `side-chat:assistant`。
+
+**智能界面** 的扩展设置与插件详情页共用配置。启用插件后，「提示词」中的 `intelligent-ui:openui` 自动勾选并标记为「随插件启用」，不能单独关闭。外部引擎收到短指引，可按需读取 `intelligent-ui` 技能。Together 自动共享 `artifact`、`genui_validate` 和可用时的 `genui_preview`。停用插件即撤销注册，不改写个人设置。自动生成界面仍默认关闭。其他扩展可通过 `federatedHarness.registerExtensionPrompt({ id, label, text, alwaysShared: true })` 和 `federatedHarness.registerAlwaysSharedTools(names)` 注册提示词和工具，并用 `ctx.effect` 管理两者的注销函数。
 
 ### 第三步：在对话中随时切换
 像平时一样发起对话，想换引擎时点开右下角模型选择器（或输入 `/harness`），选好目标引擎与模型，在**同一条对话**里发送下一条消息即可接力。

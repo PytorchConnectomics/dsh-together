@@ -3,13 +3,14 @@ import type { ReactNode } from 'react'
 import { PLUGIN_PACKAGE_NAME, pluginReleaseSchema, pluginUpdateState } from '../plugin-update-contract.ts'
 import type { ExtensionSettingsSource, TogetherExtensionSettingsOwnerProps } from './extension-settings-contract.ts'
 
-export const extensions = ['dsh-side-chat', 'dsh-smart-titles', 'dsh-goal-plus'] as const
+export const extensions = ['dsh-side-chat', 'dsh-smart-titles', 'dsh-goal-plus', 'dsh-intelligent-ui'] as const
 export type Extension = typeof extensions[number]
 type Reply<T> = Promise<{ ok: true; value: T } | { ok: false; error: { message: string } }>
 const published = {
   'dsh-side-chat': '@harness-together/side-chat',
   'dsh-smart-titles': '@harness-together/smart-titles',
   'dsh-goal-plus': '@harness-together/goal-plus',
+  'dsh-intelligent-ui': '@harness-together/intelligent-ui',
 } as const
 
 /** Return the published npm package name for a curated Harness Together extension. */
@@ -18,6 +19,7 @@ export function publishedPackageName(name: Extension): string {
 }
 export const OFFICIAL_NPM_REGISTRY = 'https://registry.npmjs.org/'
 const npmRegistry = OFFICIAL_NPM_REGISTRY
+const npmMirror = 'https://registry.npmmirror.com/'
 interface Bundle {
   name: string; enabled: boolean; version?: string; source?: string; update?: 'registry' | 'git'
   readOnlyReason?: string; error?: { code: string; diagnostic?: string }
@@ -29,7 +31,7 @@ interface UpdateReply { from?: string; to?: string; step?: string; result: Chang
 interface Manager {
   listBundles(options?: { readonly names?: readonly string[] }): Reply<Bundle[]>
   setBundleEnabled?(name: string, enabled: boolean): Reply<Change>
-  inspect?(spec: string, options: object, signal: AbortSignal): Reply<{ status: string; reason?: string; registry?: string | null; kind?: string; name?: string; version?: string; bundle?: boolean; description?: string }>
+  inspect?(spec: string, options: object, signal: AbortSignal): Reply<{ status: string; problem?: string; reason?: string; registry?: string | null; kind?: string; name?: string; version?: string; bundle?: boolean; description?: string }>
   installBundle?(spec: string, options: { registry?: string; saveExact?: boolean; enabled: boolean; requestId: string; expected?: { name: string; version: string } }): Reply<Change>
   listVersions?(name: string, options: { registry?: string | null }): Reply<VersionList>
   updateBundle?(name: string, version: string, options: { registry: string | null; requestId: string }): Reply<UpdateReply>
@@ -82,11 +84,14 @@ export type Plan = { name: Extension; packageName: string; version: string } & (
 export async function inspectPublished(manager: Manager, name: Extension, signal: AbortSignal): Promise<Plan> {
   const packageName = published[name]
   if (!manager.inspect) throw new Error('management-unavailable')
-  const info = await unwrap(manager.inspect(packageName, { registry: npmRegistry }, signal))
-  if (info.status !== 'accepted' || info.kind !== 'registry' || !info.bundle || info.name !== packageName || !info.version || !/^\d+\.\d+\.\d+$/u.test(info.version) || info.registry?.replace(/\/?$/u, '/') !== npmRegistry) {
+  const first = await unwrap(manager.inspect(packageName, { registry: npmRegistry }, signal))
+  const info = first.status === 'refused' && first.problem === 'network' && !signal.aborted
+    ? await unwrap(manager.inspect(packageName, { registry: npmMirror }, signal)) : first
+  const registry = info.registry?.replace(/\/?$/u, '/')
+  if (info.status !== 'accepted' || info.kind !== 'registry' || !info.bundle || info.name !== packageName || !info.version || !/^\d+\.\d+\.\d+$/u.test(info.version) || (registry !== npmRegistry && registry !== npmMirror)) {
     throw new Error(info.reason ?? `expected ${packageName}`)
   }
-  return { name, packageName, kind: 'install', spec: `${packageName}@${info.version}`, registry: npmRegistry, version: info.version, ...(info.description && { description: info.description }) }
+  return { name, packageName, kind: 'install', spec: `${packageName}@${info.version}`, registry, version: info.version, ...(info.description && { description: info.description }) }
 }
 
 /** Local directories can contain a legacy or scoped build. */
@@ -188,8 +193,8 @@ export async function checkSelfUpdate(
   }
   let list: VersionList
   try {
-    list = await unwrap(manager.listVersions(bundle.name, { registry: npmRegistry }))
-    if (list.status === 'refused') list = await unwrap(manager.listVersions(bundle.name, {}))
+    const primary = await unwrap(manager.listVersions(bundle.name, { registry: npmRegistry })).catch(() => undefined)
+    list = primary?.status === 'listed' ? primary : await unwrap(manager.listVersions(bundle.name, {}))
   } catch (error) {
     return { kind: 'unavailable', reason: error instanceof Error ? error.message : String(error) }
   }

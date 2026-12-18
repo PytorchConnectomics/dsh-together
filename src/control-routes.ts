@@ -1,6 +1,8 @@
 import { SIDE_TOOL, sideToolEnabled } from './side-chat.ts'
 import { CLI_INSTALL_ROUTE, isCliHarness } from './cli-install-contract.ts'
 import type { CliInstaller } from './cli-install.ts'
+import { DOWNLOAD_SETTINGS_ROUTE, downloadSettingsRequest } from './download-settings.ts'
+import { UnsupportedSystemProxy, type createDownloadNetwork } from './public-download.ts'
 import { appearanceSchema, mergeAppearance } from './appearance.ts'
 import { mergeModelAvailability, parseModelAvailability } from './selection-availability.ts'
 /**
@@ -142,7 +144,8 @@ interface ControlRouteOptions {
   readonly refreshClaudeDiscovery?: () => Promise<void>
   readonly canSetRuntimePath?: (id: RuntimePathHarnessId) => boolean
   readonly modelInsightsRefreshHours?: number | false
-  readonly cliInstaller?: Pick<CliInstaller, 'plan' | 'install'>
+  readonly network?: ReturnType<typeof createDownloadNetwork>
+  readonly cliInstaller?: Pick<CliInstaller, 'plan' | 'install' | 'pending' | 'progress'>
   readonly checkPluginUpdate?: () => Promise<PluginRelease>
   readonly listPromptSections?: () => Promise<DshPromptCatalog>
   readonly listAlwaysSharedTools?: () => readonly string[]
@@ -352,6 +355,24 @@ export function registerControlRoutes(
       }
     },
   }))
+  const network = options?.network
+  if (network) disposers.push(webServer.register({
+    kind: 'exact', path: DOWNLOAD_SETTINGS_ROUTE,
+    handler: async (request, response, peer) => {
+      if (request.method !== 'POST') { json(response, 405, { error: 'method not allowed' }); return }
+      if (!isLocalRuntimePathWrite(ctx, request, peer)
+        || (request.headers?.origin !== undefined && !admittedBrowser(ctx, request, peer))) {
+        json(response, 403, { error: 'Local settings only' }); return
+      }
+      let input: unknown
+      try { input = await readBody(request, 1024) }
+      catch (error) { void error; json(response, 400, { error: 'Invalid request' }); return }
+      const parsed = downloadSettingsRequest.safeParse(input)
+      if (!parsed.success) { json(response, 400, { error: 'Invalid download settings' }); return }
+      try { json(response, 200, await network.handle(parsed.data)) }
+      catch (error) { void error; json(response, 503, { error: 'Download settings unavailable' }) }
+    },
+  }))
   const cliInstaller = options?.cliInstaller
   if (cliInstaller !== undefined) disposers.push(webServer.register({
     kind: 'exact', path: CLI_INSTALL_ROUTE,
@@ -372,22 +393,25 @@ export function registerControlRoutes(
       const row: Record<string, unknown> = Object.fromEntries(Object.entries(input))
       if (!isCliHarness(row.harness)
         || Object.keys(row).some(key => key !== 'harness' && key !== 'action' && key !== 'ticket')
-        || !(row.action === 'plan' && row.ticket === undefined
-          || row.action === 'install' && typeof row.ticket === 'string' && /^[\da-f-]{36}$/u.test(row.ticket))) {
+        || !((row.action === 'plan' || row.action === 'pending') && row.ticket === undefined
+          || (row.action === 'install' || row.action === 'progress') && typeof row.ticket === 'string' && /^[\da-f-]{36}$/u.test(row.ticket))) {
         json(response, 400, { error: 'Invalid install request' })
         return
       }
       try {
-        if (row.action === 'plan') json(response, 200, await cliInstaller.plan(row.harness))
-        else if (typeof row.ticket === 'string') json(response, 200, await cliInstaller.install(row.harness, row.ticket))
+        if (row.action === 'pending') json(response, 200, await cliInstaller.pending(row.harness))
+        else if (row.action === 'plan') json(response, 200, await cliInstaller.plan(row.harness))
+        else if (typeof row.ticket === 'string') json(response, 200, row.action === 'progress'
+          ? cliInstaller.progress(row.harness, row.ticket) : await cliInstaller.install(row.harness, row.ticket))
       } catch (error) {
         ctx.logger.debug('federated-harness: CLI install plan failed for %s: %s', row.harness, error)
-        json(response, 503, { error: 'Official CLI release could not be verified' })
+        json(response, 503, { error: error instanceof UnsupportedSystemProxy ? 'unsupported-proxy' : 'Official CLI release could not be verified' })
       }
     },
   }))
   const insights = createModelInsightStore({
     root: options?.federatedRoot ?? federatedRoot(),
+    ...(network && { fetch: network.fetcher }),
     refreshHours: options?.modelInsightsRefreshHours ?? false,
     onError: error => { ctx.logger.debug('federated-harness: model insight cache/update: %s', error) },
   })

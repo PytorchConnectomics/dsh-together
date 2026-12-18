@@ -134,6 +134,14 @@ function bridgeLookup(ctx: Context) {
 }
 
 describe('real Loader composition', () => {
+  it('bounds CLI transfer concurrency and deadlines independently of the installation switch', () => {
+    const validate = FederatedHarnessPlugin.Config
+    const config = { cliInstallTimeoutMs: false, cliDownloadParallelism: 8, cliDownloadIdleMs: 5000 } as const
+    expect(validate(config)).toMatchObject(config)
+    for (const cliDownloadParallelism of [0, 1.5, 9]) expect(() => validate({ cliDownloadParallelism })).toThrow()
+    expect(() => validate({ cliDownloadIdleMs: 0 })).toThrow()
+  })
+
   it('defaults ZCode quota to the personal provider lookup and validates overrides', () => {
     const validate = FederatedHarnessPlugin.Config
     expect(validate({}).zcode?.codingPlanQuota).toBeUndefined()

@@ -72,6 +72,15 @@
 .pages {
   position: relative;
   min-width: 0;
+  overflow-x: clip;
+}
+
+.leaving {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
 }
 
 .panel {
@@ -80,6 +89,50 @@
 
 .panel[hidden] {
   display: none;
+}
+
+.panel[data-page-enter] {
+  animation: together-page-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.panel[data-page-enter='forward'],
+.panel[data-page-leave='back'] {
+  --together-page-shift: 16px;
+}
+
+.panel[data-page-enter='back'],
+.panel[data-page-leave='forward'] {
+  --together-page-shift: -16px;
+}
+
+.panel[data-page-leave] {
+  animation: together-page-out 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes together-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--together-page-shift));
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes together-page-out {
+  from {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(var(--together-page-shift));
+    filter: blur(3px);
+  }
 }
 
 .loading {
@@ -104,41 +157,112 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
+.tabStripWrap {
+  position: relative;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
 }
 
 .page .tabStrip {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 4px;
   min-inline-size: 0;
-  padding: 3px;
-  border-radius: 9px;
+  padding: 0 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-/* The host's moving indicator assumes one grid row. Each button owns its
- * selected background here because the settings tabs can wrap. */
+/* The host's moving pill assumes one horizontal bar; we render a dedicated
+ * sliding underline bar below the active stacked tab instead. */
 .tabStrip > [aria-hidden='true'] { display: none; }
 
 .page .tabStrip > [role='tab'] {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
+  flex: 1 1 0;
+  min-inline-size: 64px;
+  height: auto;
+  min-height: 54px;
+  padding: 8px 6px 10px;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   font-weight: 500;
-  line-height: 18px;
+  line-height: 16px;
+  transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
 }
 
-.page .tabStrip > [aria-selected='true'] {
-  background: var(--dsw-alias-bg-layer-3);
+.page .tabStrip > [role='tab']:hover:not([aria-selected='true']) {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(127, 127, 127, 0.08));
   color: var(--dsw-alias-label-primary);
 }
 
-.tabLabel { display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
-.tabIcon { display: inline-flex; width: 12px; height: 12px; flex: none; }
+.page .tabStrip > [aria-selected='true'] {
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.page .tabStrip > [aria-selected='true'] .tabIcon {
+  color: var(--dsw-alias-brand-primary, #4d6bfe);
+  transform: translateY(-1px);
+}
+
+.tabLabel {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.tabIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .tabIcon svg { display: block; width: 100%; height: 100%; }
+
+.tabText {
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.tabIndicator {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 3px;
+  width: var(--tab-bar-w, 0px);
+  border-radius: 999px;
+  background: var(--dsw-alias-brand-primary, #4d6bfe);
+  transform: translate3d(var(--tab-bar-x, 0px), var(--tab-bar-y, 0px), 0);
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), width 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.tabIndicator[data-instant],
+.page[data-reduced-motion] .tabIndicator,
+.page[data-reduced-motion] .tabIcon,
+.page[data-reduced-motion] .tabStrip > [role='tab'] {
+  transition: none;
+}
+
+.page[data-reduced-motion] .spinner,
+.page[data-reduced-motion] .panel[data-page-enter],
+.page[data-reduced-motion] .panel[data-page-leave] {
+  animation: none;
+}
+
+.page[data-reduced-motion] .leaving {
+  display: none;
+}

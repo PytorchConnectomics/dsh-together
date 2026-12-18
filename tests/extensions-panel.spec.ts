@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ExtensionsPanel } from '../src/client/ExtensionsPanel.tsx'
+import { extensions } from '../src/client/extension-manager.ts'
 import { en, zh } from '../src/client/locales.ts'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
@@ -46,6 +47,17 @@ async function click(el: Element) {
   })
 }
 
+function overviewButtons(label: string) {
+  const buttons = [...container.querySelectorAll('button')].filter(button => button.textContent === label)
+  expect(buttons).toHaveLength(extensions.length)
+  return new Map(extensions.map(name => {
+    const row = container.querySelector(`[title="${name}"], [title^="${name} · "]`)?.parentElement
+    const matches = buttons.filter(button => row?.contains(button))
+    expect(matches, name).toHaveLength(1)
+    return [name, matches[0]!] as const
+  }))
+}
+
 describe('ExtensionsPanel curated list and rich-text introductions', () => {
   it('lists Side Chat, Smart Titles, and Goal Plus, probes /api/dsh-goal-plus/status, and renders rich intros with illustrations', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -77,11 +89,8 @@ describe('ExtensionsPanel curated list and rich-text introductions', () => {
     expect(container.textContent).toContain('智能标题')
     expect(container.textContent).toContain('增强目标')
 
-    const introButtons = [...container.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === '介绍')
-    expect(introButtons).toHaveLength(3)
-
     // Open Goal Plus rich-text intro
-    await click(introButtons[2]!)
+    await click(overviewButtons('介绍').get('dsh-goal-plus')!)
     const intro = container.querySelector<HTMLElement>('[data-extension-intro="dsh-goal-plus"]')
     expect(intro).not.toBeNull()
     expect(intro?.textContent).toContain('常用命令速查')
@@ -107,10 +116,37 @@ describe('ExtensionsPanel curated list and rich-text introductions', () => {
     await click(backBtn)
     expect(container.querySelector('[data-extension-intro]')).toBeNull()
 
-    const refreshedIntroButtons = [...container.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === '介绍')
-    await click(refreshedIntroButtons[0]!)
+    await click(overviewButtons('介绍').get('dsh-side-chat')!)
     expect(container.querySelector('[data-extension-intro="dsh-side-chat"] svg[role="img"]')).not.toBeNull()
     expect(container.textContent).toContain('main_session_records')
+  })
+
+  it('localizes the gallery and keeps each simulation interactive when enlarged', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
+    const manager = { listBundles: async () => ({ ok: true as const, value: [] }) }
+    await act(async () => {
+      root.render(createElement(ExtensionsPanel, {
+        t: makeT(zh) as never,
+        loadExtensions: async () => ({ manager, bundles: [] }),
+      }))
+    })
+    expect(container.textContent).toContain('智能界面')
+    await click(overviewButtons('介绍').get('dsh-intelligent-ui')!)
+    const intro = container.querySelector('[data-extension-intro-body="dsh-intelligent-ui"]')!
+    const tabs = [...intro.querySelectorAll('button[role="tab"]')]
+    expect(tabs.map(b => b.textContent)).toEqual(['趋势对比', '预算分配', '月相变化', '抛射模拟'])
+    for (const tab of tabs) {
+      await click(tab)
+      expect(intro.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe(tab.textContent)
+    }
+    const angle = intro.querySelector('input[type="range"]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(angle, '45')
+      angle.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(intro.textContent).toContain('40.8 m')
+    await click([...intro.querySelectorAll('button')].find(b => b.textContent === '放大查看')!)
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="range"]')?.value).toBe('45')
   })
 
   it('renders English rich-text introduction and illustrations cleanly', async () => {
@@ -124,9 +160,8 @@ describe('ExtensionsPanel curated list and rich-text introductions', () => {
     })
     await act(async () => { await Promise.resolve() })
 
-    const overviewButtons = [...container.querySelectorAll<HTMLButtonElement>('button')].filter(b => b.textContent === 'Overview')
-    expect(overviewButtons).toHaveLength(3)
-    await click(overviewButtons[1]!)
+    expect(container.textContent).toContain('Intelligent UI')
+    await click(overviewButtons('Overview').get('dsh-smart-titles')!)
     const intro = container.querySelector<HTMLElement>('[data-extension-intro="dsh-smart-titles"]')
     expect(intro).not.toBeNull()
     expect(intro?.textContent).toContain('Key settings')

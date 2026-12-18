@@ -79,7 +79,7 @@ function originTone(origin: DshSectionOrigin): 'brand' | 'warn' | 'muted' | unde
   return undefined
 }
 
-function useDshPromptCatalog() {
+function useDshPromptCatalog(active: boolean) {
   const [catalog, setCatalog] = useState<DshPromptCatalog>({
     source: 'unavailable',
     sections: [],
@@ -118,9 +118,10 @@ function useDshPromptCatalog() {
   }, [])
 
   useEffect(() => {
+    if (!active) return
     void refresh()
     return () => { controllerRef.current?.abort() }
-  }, [refresh])
+  }, [active, refresh])
 
   return { catalog, loading, refresh }
 }
@@ -362,7 +363,7 @@ function DshSectionsCard({ t, model, scope, rows, loading, onRefresh }: DshSecti
     const needle = query.trim().toLowerCase()
     return rows.filter(row => {
       if (category !== 'all' && row.category !== category) return false
-      if (needle !== '' && !row.name.toLowerCase().includes(needle) && !row.text.toLowerCase().includes(needle)) {
+      if (needle !== '' && !row.name.toLowerCase().includes(needle) && !(row.text + (row.externalText ?? '')).toLowerCase().includes(needle)) {
         return false
       }
       if (stateFilter === 'all') return true
@@ -413,15 +414,16 @@ function DshSectionsCard({ t, model, scope, rows, loading, onRefresh }: DshSecti
     if (filtered.length === 0) return
     if (shared) {
       const nextShared: Record<string, boolean> = {}
-      for (const row of filtered) nextShared[row.name] = targetEnabled
-      saveDshPatch({ shared: nextShared })
+      for (const row of filtered) if (!row.alwaysShared) nextShared[row.name] = targetEnabled
+      if (Object.keys(nextShared).length) saveDshPatch({ shared: nextShared })
       return
     }
     const nextMap: Record<string, DshSectionOverridePatch> = {}
     for (const row of filtered) {
+      if (row.alwaysShared) continue
       nextMap[row.name] = nextDshSectionOverride(selections, scope, row.name, targetEnabled)
     }
-    saveDshPatch({ harnesses: { [scope]: nextMap } })
+    if (Object.keys(nextMap).length) saveDshPatch({ harnesses: { [scope]: nextMap } })
   }
 
   const resetScopeOverrides = (): void => {
@@ -541,6 +543,7 @@ function DshSectionsCard({ t, model, scope, rows, loading, onRefresh }: DshSecti
       ) : (
         <div className={css.sectionList}>
           {filtered.map(row => {
+            const preview = scope === 'dsh' ? row.text : row.externalText ?? row.text
             const checked = shared
               ? selections?.shared?.[row.name] === true
               : resolveDshSectionState(selections, scope, row.name).enabled
@@ -558,17 +561,17 @@ function DshSectionsCard({ t, model, scope, rows, loading, onRefresh }: DshSecti
                 <div className={css.sectionRow}>
                   <div className={css.sectionMain}>
                     <span className={css.sectionName}>{row.name}</span>
-                    <span className={css.pill} data-tone={tone}>{originLabel}</span>
+                    <span className={css.pill} data-tone={tone}>{row.alwaysShared ? t('prompts.dsh.managed') : originLabel}</span>
                     {row.offline ? (
                       <span className={css.pill} data-tone="warn">{t('prompts.dsh.offline')}</span>
                     ) : (
                       <span className={css.sectionChars}>
-                        {row.chars > 0 ? formatChars(t, row.chars) : t('prompts.dsh.emptyContent')}
+                        {preview.length > 0 ? formatChars(t, preview.length) : t('prompts.dsh.emptyContent')}
                       </span>
                     )}
                   </div>
                   <div className={css.sectionControls}>
-                    {!row.offline && row.chars > 0 && (
+                    {!row.offline && preview.length > 0 && (
                       <button
                         type="button"
                         className={rowsCss.textButton}
@@ -589,13 +592,13 @@ function DshSectionsCard({ t, model, scope, rows, loading, onRefresh }: DshSecti
                     )}
                     <Switch
                       checked={checked}
-                      disabled={disabled}
+                      disabled={disabled || row.alwaysShared === true}
                       label={`${shared ? t('prompts.scope.shared') : t(`harness.${scope}`)} · ${row.name}`}
                       onChange={next => { toggleRow(row.name, next) }}
                     />
                   </div>
                 </div>
-                {isOpen && <pre className={css.readonlyPre}>{row.text}</pre>}
+                {isOpen && <pre className={css.readonlyPre}>{preview}</pre>}
               </div>
             )
           })}
@@ -629,7 +632,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
     const needle = query.trim().toLowerCase()
     return rows.filter(row => {
       if (category !== 'all' && row.category !== category) return false
-      if (needle !== '' && !row.name.toLowerCase().includes(needle) && !row.text.toLowerCase().includes(needle)) {
+      if (needle !== '' && !row.name.toLowerCase().includes(needle) && !(row.text + (row.externalText ?? '')).toLowerCase().includes(needle)) {
         return false
       }
       return true
@@ -642,7 +645,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
 
   const clearFilteredShared = (): void => {
     const nextShared: Record<string, boolean> = {}
-    for (const row of filtered) nextShared[row.name] = false
+    for (const row of filtered) if (!row.alwaysShared) nextShared[row.name] = false
     if (Object.keys(nextShared).length > 0) saveDshPatch({ shared: nextShared })
   }
 
@@ -665,12 +668,13 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
       if (target === copySource) continue
       const map: Record<string, DshSectionOverridePatch> = {}
       for (const row of rows) {
+        if (row.alwaysShared) continue
         const desired = resolveDshSectionState(selections, copySource, row.name).enabled
         map[row.name] = nextDshSectionOverride(selections, target, row.name, desired)
       }
-      harnesses[target] = map
+      if (Object.keys(map).length) harnesses[target] = map
     }
-    saveDshPatch({ harnesses })
+    if (Object.keys(harnesses).length) saveDshPatch({ harnesses })
   }
 
   const setRowExternal = (sectionName: string, targetEnabled: boolean | 'inherit'): void => {
@@ -693,17 +697,18 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
     if (scope === 'shared') {
       if (targetEnabled === 'inherit') return
       const nextShared: Record<string, boolean> = {}
-      for (const row of filtered) nextShared[row.name] = targetEnabled
-      saveDshPatch({ shared: nextShared })
+      for (const row of filtered) if (!row.alwaysShared) nextShared[row.name] = targetEnabled
+      if (Object.keys(nextShared).length) saveDshPatch({ shared: nextShared })
       return
     }
     const nextMap: Record<string, DshSectionOverridePatch> = {}
     for (const row of filtered) {
+      if (row.alwaysShared) continue
       nextMap[row.name] = targetEnabled === 'inherit'
         ? 'inherit'
         : nextDshSectionOverride(selections, scope, row.name, targetEnabled)
     }
-    saveDshPatch({ harnesses: { [scope]: nextMap } })
+    if (Object.keys(nextMap).length) saveDshPatch({ harnesses: { [scope]: nextMap } })
   }
 
   return (
@@ -823,7 +828,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
               <tbody>
                 {filtered.map(row => {
                   const sharedOn = selections?.shared?.[row.name] === true
-                  const sharedStateLabel = sharedOn ? t('prompts.dsh.origin.sharedOn') : t('prompts.dsh.origin.sharedOff')
+                  const sharedStateLabel = row.alwaysShared ? t('prompts.dsh.managed') : sharedOn ? t('prompts.dsh.origin.sharedOn') : t('prompts.dsh.origin.sharedOff')
                   const sharedTip = t('prompts.matrix.sharedTip')
                     .replace('{section}', () => row.name)
                     .replace('{state}', () => sharedStateLabel)
@@ -832,7 +837,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
                       <td className={css.matrixSectionCol}>
                         <div className={css.matrixRowName}>
                           <span className={css.sectionName}>{row.name}</span>
-                          <div className={css.matrixRowActions}>
+                          {row.alwaysShared ? <span className={css.pill}>{t('prompts.dsh.managed')}</span> : <div className={css.matrixRowActions}>
                             <button type="button" className={css.miniAction} disabled={disabled} onClick={() => { setRowExternal(row.name, true) }}>
                               {t('prompts.matrix.rowEnableExternal')}
                             </button>
@@ -842,7 +847,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
                             <button type="button" className={css.miniAction} disabled={disabled} onClick={() => { setRowExternal(row.name, 'inherit') }}>
                               {t('prompts.matrix.rowReset')}
                             </button>
-                          </div>
+                          </div>}
                         </div>
                       </td>
                       <td className={css.matrixSharedCol}>
@@ -850,7 +855,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
                           type="button"
                           className={css.matrixCell}
                           data-state={sharedOn ? 'shared-on' : 'default-off'}
-                          disabled={disabled}
+                          disabled={disabled || row.alwaysShared === true}
                           title={sharedTip}
                           aria-label={sharedTip}
                           aria-pressed={sharedOn}
@@ -861,7 +866,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
                       </td>
                       {PROMPT_HARNESSES.map(h => {
                         const state = resolveDshSectionState(selections, h, row.name)
-                        const originText = t(`prompts.dsh.origin.${state.origin}`)
+                        const originText = row.alwaysShared ? t('prompts.dsh.managed') : t(`prompts.dsh.origin.${state.origin}`)
                         const tip = t('prompts.matrix.cellTip')
                           .replace('{harness}', () => t(`harness.${h}`))
                           .replace('{section}', () => row.name)
@@ -873,7 +878,7 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
                               type="button"
                               className={css.matrixCell}
                               data-state={state.origin}
-                              disabled={disabled}
+                              disabled={disabled || row.alwaysShared === true}
                               title={tip}
                               aria-label={tip}
                               aria-pressed={state.enabled}
@@ -922,11 +927,26 @@ function BatchMatrixView({ t, model, rows, loading, onRefresh }: BatchMatrixView
  * @param props Locale and confirmed settings model.
  * @returns Scope configuration view and batch matrix view.
  */
-export function SystemPromptsPanel({ t, model }: Props) {
+export function SystemPromptsPanel({ t, model: stored, active = true }: Props & { active?: boolean }) {
   const [view, setView] = useState<ViewMode>('scope')
   const [scope, setScope] = useState<Scope>('shared')
   const [showCollab, setShowCollab] = useState(false)
-  const { catalog, loading, refresh } = useDshPromptCatalog()
+  const { catalog, loading, refresh } = useDshPromptCatalog(active)
+
+  // Project live registrations into every view without writing them to the user's selections.
+  const model = useMemo(() => {
+    const managed = new Set(catalog.sections.filter(row => row.alwaysShared).map(row => row.name))
+    if (!managed.size) return stored
+    const selections = stored.settings.dshPromptSections
+    const shared = { ...selections?.shared }
+    for (const name of managed) shared[name] = true
+    const harnesses = { ...selections?.harnesses }
+    for (const id of PROMPT_HARNESSES) {
+      const overrides = harnesses[id]
+      if (overrides) harnesses[id] = Object.fromEntries(Object.entries(overrides).filter(([name]) => !managed.has(name)))
+    }
+    return { ...stored, settings: { ...stored.settings, dshPromptSections: { shared, harnesses } } }
+  }, [catalog.sections, stored])
 
   const catalogRows = useMemo(
     () => mergeCatalogRows(catalog.sections, model.settings.dshPromptSections),

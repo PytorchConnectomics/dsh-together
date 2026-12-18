@@ -1,9 +1,23 @@
 /** Resolve one Claude Code executable without changing the SDK or the user's installation. */
 import { stat } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ClaudeRuntime } from '../runtime-paths.ts'
+import { runtimePathExists, type ClaudeRuntime } from '../runtime-paths.ts'
 import { resolveHostExecutable } from './codex-launch.ts'
+
+/** Check the SDK's optional desktop package from its own dependency tree without launching it. */
+export function hasClaudeDesktopCore(entry: string, host: Pick<NodeJS.Process, 'platform' | 'arch'> = process,
+  resolve = (spec: string) => createRequire(entry).resolve(spec)): boolean {
+  if (host.platform !== 'darwin' && host.platform !== 'win32') return true
+  const binary = host.platform === 'win32' ? 'claude.exe' : 'claude'
+  const spec = `@anthropic-ai/claude-agent-sdk-${host.platform}-${host.arch}/${binary}`
+  try { return runtimePathExists('claude', resolve(spec)) }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND') return false
+    throw error
+  }
+}
 
 /** How to launch a connection and detect when its executable changes. */
 export type ClaudeLaunch = { readonly source: 'sdk' } | {

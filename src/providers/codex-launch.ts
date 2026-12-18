@@ -6,6 +6,9 @@ import { createRequire } from 'node:module'
 import { dirname, posix, resolve, win32 } from 'node:path'
 import { z } from 'zod'
 
+/** Exact native release for profiles requesting the compatibility distribution. */
+export const CODEX_COMPAT_VERSION = '0.153.4'
+
 /** Executable source; bundled mode is an explicit compatibility choice. */
 export type CodexLaunchMode = 'system' | 'bundled'
 
@@ -21,7 +24,7 @@ export type CodexLaunch = {
   readonly executable: string
   readonly argv: readonly [string, ...string[]]
   readonly env: Readonly<Record<string, string>>
-} & ({ readonly source: 'explicit' | 'path' | 'managed' } | { readonly source: 'bundled'; readonly version: string })
+} & ({ readonly source: 'explicit' | 'path' | 'managed' | 'app' } | { readonly source: 'bundled'; readonly version: string })
 
 const require = createRequire(import.meta.url)
 const shimManifest = z.object({ version: z.string().min(1), bin: z.object({ codex: z.string().min(1) }) })
@@ -87,6 +90,7 @@ export async function resolveCodexLaunch(
     if (config.binaryPath !== undefined) throw new Error('codex.binaryPath is only valid with codex.launchMode: system')
     const manifestPath = require.resolve('@openai/codex/package.json')
     const manifest = shimManifest.parse(require(manifestPath))
+    if (manifest.version !== CODEX_COMPAT_VERSION) throw new Error('Install the pinned Codex compatibility release in Together settings')
     const executable = resolve(dirname(manifestPath), manifest.bin.codex)
     return {
       executable,
@@ -96,9 +100,27 @@ export async function resolveCodexLaunch(
       env: host.versions.electron === undefined ? env : { ...env, ELECTRON_RUN_AS_NODE: '1' },
     }
   }
-  const discovered = await resolveHostExecutable('codex', config.binaryPath, env, host, canExecute)
-  return { ...discovered, argv: [discovered.executable], env }
+  try {
+    const discovered = await resolveHostExecutable('codex', config.binaryPath, env, host, canExecute)
+    return { ...discovered, argv: [discovered.executable], env }
+  } catch (error) {
+    if (!(error instanceof MissingHostExecutable) || pathEntry(env, windows) !== undefined) throw error
+    const local = host.env.LOCALAPPDATA
+    const home = host.env.HOME
+    const candidates = host.platform === 'darwin' ? ['/Applications/Codex.app/Contents/Resources/codex',
+      ...(home?.startsWith('/') ? [posix.join(home, 'Applications/Codex.app/Contents/Resources/codex')] : [])]
+      : windows && local && /^[a-z]:[\\/]/iu.test(local) ? [win32.join(local, 'Programs', 'Codex', 'resources', 'codex.exe')] : []
+    for (const executable of candidates) {
+      if (await canExecute(executable)) return { source: 'app', executable, argv: [executable], env }
+    }
+    throw error
+  }
 }
+
+class MissingHostExecutable extends Error {}
+
+/** A shell shim is diagnostic evidence, never a launch target. */
+export class WindowsCliWrapper extends MissingHostExecutable {}
 
 /** Resolve an existing native CLI without shell wrappers or workspace-relative PATH entries.
  * @param command - Native CLI basename, without the Windows extension.
@@ -134,18 +156,31 @@ export async function resolveHostExecutable(
     return { source: 'explicit', executable: binary }
   }
   const override = pathEntry(env, windows)
-  const find = async (search: string) => {
-    for (const raw of search.split(paths.delimiter)) {
+  const searched = new Set<string>()
+  const find = async (directories: readonly string[]) => {
+    for (const raw of directories) {
       const dir = windows && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw
-      if (!absolute(dir)) continue
+      if (!absolute(dir) || searched.has(dir)) continue
+      searched.add(dir)
       for (const name of names) {
         const binary = paths.join(dir, name)
         if (await canExecute(binary)) return binary
       }
     }
   }
-  const found = await find(override ?? pathEntry(host.env, windows) ?? '')
-    ?? (windows && override === undefined ? await find(await persistedPath(host.env)) : undefined)
+  const home = windows ? host.env.USERPROFILE : host.env.HOME
+  const extra = override === undefined && (windows || host.platform === 'darwin') && home && absolute(home)
+    ? [paths.join(home, '.local', 'bin'), ...(command === 'opencode' ? [paths.join(home, '.opencode', 'bin')] : [])] : []
+  const found = await find((override ?? pathEntry(host.env, windows) ?? '').split(paths.delimiter))
+    ?? (windows && override === undefined ? await find((await persistedPath(host.env)).split(paths.delimiter)) : undefined)
+    ?? await find(extra)
   if (found !== undefined) return { source: 'path', executable: found }
-  throw new Error(`${command === 'codex' ? 'Codex' : command} ${windows ? names.join(' / ') : 'CLI'} was not found on the DSH Host PATH; install it or set ${command}.binaryPath`)
+  if (windows) {
+    for (const dir of searched) {
+      if (await canExecute(paths.join(dir, `${command}.cmd`)) || await canExecute(paths.join(dir, `${command}.bat`))) {
+        throw new WindowsCliWrapper(`${command}: only a Windows shell wrapper was found`)
+      }
+    }
+  }
+  throw new MissingHostExecutable(`${command === 'codex' ? 'Codex' : command} ${windows ? names.join(' / ') : 'CLI'} was not found on the DSH Host PATH; install it or set ${command}.binaryPath`)
 }

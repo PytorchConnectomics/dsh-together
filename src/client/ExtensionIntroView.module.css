@@ -182,6 +182,31 @@
   height: auto;
 }
 
+.demoControl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.demoControl output {
+  min-width: 4ch;
+  text-align: end;
+}
+
+.demoControl output[data-example="moon"] {
+  min-width: 8.5em;
+}
+
+.demoControl input {
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+  accent-color: var(--dsw-alias-brand-primary);
+}
+
 .caption {
   margin: 0;
   font-size: 12px;

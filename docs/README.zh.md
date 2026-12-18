@@ -32,11 +32,15 @@ kind: "package-bundle"
 <a id="use-this-bundle"></a>
 ## 1. 安装与升级
 
-「设置 → 智能体引擎」标题旁显示当前运行的插件版本，以及紧凑的 **GitHub**、**问题反馈**和**检查更新**按钮。检查更新仅在点击时查询 GitHub 最新正式 Release，并在标题下显示检查结果与发布说明、下载链接；网络失败后可以重试。检查不会安装插件或重启 DSH；npm 包可能晚于 GitHub Release 发布。
+在 **设置 → 智能体引擎** 标题旁点击 **检查更新**。注册表安装优先通过 DSH 插件管理器检查 npm，得到明确结果后不再查询 GitHub。无法通过宿主管理或查询失败时才向 GitHub 查询正式版本。检查不会自动安装或重启。GitHub 不可达时，发布说明、反馈链接和备用检查可能不可用；模型信息仍可读取内置或已缓存的快照。
 
 完整支持的最低基线为 DSH `0.2.2-rc.5` 和 Cordis `4.1.0`。Tools 仍是可选服务：服务缺席或缺少 `tools.resolve()` 时，普通外部回合和不依赖注册表的桥接工具仍可用，但禁用注册表共享（包括 goal/job 代理）。存在但损坏的准入 API 会终止回合，绝不回退到无限制执行。已发布的 Tools `0.2.0-rc.2` 包仅验证这种受限降级，不代表整个旧宿主受支持。
 
-### 1.1 DSH 命令行安装（推荐）
+### 1.1 Desktop 图形界面安装（推荐）
+
+打开 **DeepSeek Harness Desktop → 插件 → 添加插件**，输入 `dsh-harness-together` 安装并启用。若界面提示重载客户端或重启应用，重新打开 Desktop 即可生效。
+
+### 1.2 DSH 命令行安装
 
 ```sh
 dsh plugin add dsh-harness-together
@@ -44,11 +48,7 @@ dsh plugin --profile web add dsh-harness-together
 dsh plugin remove dsh-harness-together
 ```
 
-### 1.2 Desktop 图形界面安装
-
-打开 **DeepSeek Harness Desktop → 插件 → 添加插件**，输入 `dsh-harness-together` 安装并启用。若界面提示重载客户端或重启应用，重新打开 Desktop 即可生效。
-
-### 1.3 离线安装包（GitHub Releases）
+### 1.3 本地安装包（仍可能需要联网解析依赖）
 
 前往 [GitHub Releases](https://github.com/shkzhang/dsh-together/releases) 下载对应版本的 `dsh-harness-together-<version>.tgz`，执行：
 
@@ -70,7 +70,7 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 | 引擎名称 | 引擎 ID | 接入协议 / 驱动方式 | 本机需要安装什么 | 默认调用命令 / 发现方式 | 认证与原生配置来源 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **DeepSeek Harness** | `dsh` | 宿主内置循环 | 无需额外安装 | DSH 宿主内置 | DSH 模型供应商与 Profile 设置 |
-| **Codex** | `codex` | App Server (`stdio` / IPC) | 官方 `codex` CLI（或启用内置包） | `codex app-server` | `~/.codex` 登录态、MCP 与配置 |
+| **Codex** | `codex` | App Server (`stdio` / IPC) | 官方 `codex` CLI（支持自动准备） | `codex app-server` | `~/.codex` 登录态、MCP 与配置 |
 | **Claude Code** | `claude` | 官方 Agent SDK（插件已内置） | 完成 Claude Code 登录或网关配置 | SDK 配套版、系统 CLI、Together 托管版或指定路径 | `~/.claude` 凭据、Hooks、Skills、MCP |
 | **ZCode** | `zcode` | 桌面端内置 App Server (`stdio`) | **ZCode 桌面应用**（无独立 CLI） | 自动定位应用内 `zcode.cjs` | `~/.zcode` 登录态、个人供应商与套餐 |
 | **GitHub Copilot** | `copilot` | ACP (`stdio`) | GitHub Copilot 官方 CLI | `copilot --acp --stdio` | Copilot CLI 登录态与本地配置 |
@@ -83,24 +83,32 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 
 ### 2.2 各引擎安装与平台细则
 
-在「设置 → 智能体引擎 → 常规」展开对应引擎，系统模式的 Codex、Copilot、OpenCode、Antigravity、Cursor 和 Grok CLI 都可在「运行组件」中点击「查询官方版本」。确认页面显示的官方渠道和目标版本后，Together 下载独立副本，仅在版本与 ACP 或 app-server 握手都通过后启用。Together 不在后台安装或更新，不改 PATH，不覆盖指定路径，也不代为登录。验证失败则继续使用当前运行组件；验证通过后无需重启即可切换。登录状态另见模型列表。
+在本机 **设置 → 智能体引擎 → 常规 → 使用向导 → 快速接入** 选择一张引擎卡片。已有组件点击 **检测并刷新**；缺少时点击 **自动准备组件**，核对版本和渠道，点击 **确认安装**。Together 只在确认后下载，验证版本及协议后切换独立副本，不改系统 PATH，不覆盖已有安装。失败时原版本继续可用。若握手要求认证，请在官方应用或工具中完成配置，再点 **重新检测并启用**；重新打开面板也无需重复下载。普通检测和读取模型列表均不代表账号有权使用某个模型。Codex 和 Claude Code 也可通过 CC Switch 配置供应商。
 
-托管安装支持 macOS、Linux 和 Windows 上厂商发布的 x64、ARM64 构建。没有支持的包或缺少系统解包工具时，界面提供官方安装说明。Linux 支持取决于厂商发布的 libc 版本；Windows Cursor 可能还需要 Git for Windows。内置模式的 Codex 和 Claude Code 使用随插件分发的依赖；ZCode 仍需安装桌面应用。
+Windows、macOS 和 Linux 按厂商提供的 x64、ARM64 构建匹配。托管安装不调用系统 npm、Node.js 或 Git；归档需要系统 tar，缺少解包工具时可按官方说明安装或指定路径。Linux 还取决于 libc；Windows 上的 Cursor 在使用时可能需要 Git for Windows。ZCode 仍需桌面应用。
+
+Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版本，网络或 HTTP 失败时改查带 npm 签名的 npmmirror 元数据。镜像可能滞后：首次安装请确认版本；若已有更高的托管版本，Together 会提示版本差异并保留当前版本。Windows 若只找到 `.cmd` 或 `.bat` 启动脚本，请指定原生 `.exe`，或选择托管版。
+
+确认安装后，若版本来自官方 npm，Together 会试下载同一版本的文件开头，优先用较快的源。npm 和 Antigravity 安装包按 SHA-512 校验；服务器支持时可并行分段下载，传输中断时在本次安装内续传。服务器不支持分段时改为整包下载。Cursor 使用厂商整包。安装时可查看速度、下载量和校验状态。
+
+向导的 **网络诊断** 分别检查 npm、npmmirror、GitHub、Cursor 和 Antigravity。后两项检查厂商版本信息和安装包地址，不走 npm 镜像。厂商不可达时可复用已有组件或指定本地路径。下载源可达不代表账号已登录或模型可用。**高级设置** 提供自动识别、跟随系统、手动代理和直接连接。手动代理仅接受不含账号密码的 `http://主机:端口`。点击左上角的 **常规** 返回引擎列表，调整顺序、启停、运行路径和新对话记忆。
+
+自动识别模式下，Together 的公开下载优先沿用 DSH 的代理环境；未设置时尝试读取 macOS 或 Windows 当前用户的固定 HTTPS 代理及域名例外。不会执行 PAC 脚本或自行连接 SOCKS 服务；这类网络请手动指定 HTTP 代理。此设置不替代引擎自身的网络配置，也无法影响插件首次安装前的宿主下载。
 
 #### DSH (`dsh`)
 - 直接复用当前 DeepSeek Harness 宿主的模型、技能与工具链。
 - 当新建会话或从外部引擎切回 `dsh` 时，插件会自动核验已保存的思考强度（`effort`）是否受当前选定的 DSH 原生模型支持；若不支持或为空，会自动回退到该模型声明的默认档位。
 
 #### Codex (`codex`)
-- **默认系统模式（`codex.launchMode: "system"`）**：优先解析 `codex.binaryPath` 或宿主 `PATH` 中的 `codex` 可执行文件，启动前会校验 `codex --version`。
-- **内置兼容模式（`codex.launchMode: "bundled"`）**：若本机不想单独维护全局 CLI，可在 Profile 中设为 `bundled`，使用插件随附的 `@openai/codex` 运行时。
+- **系统模式（默认）**：按指定路径、已启用的托管副本、宿主 `PATH` 查找。未指定搜索路径时，还检查用户的 `.local/bin` 和常见的 Codex 应用安装目录。启动前检查 `codex --version`。
+- **兼容模式（`codex.launchMode: "bundled"`）**：使用单独托管的 `0.153.4`，也能复用已有的同版本兼容包。新安装不再默认下载 Codex；缺少时在设置中确认准备固定版本。
 - **Windows 平台要求**：系统模式下需要使用原生 `codex.exe` 可执行文件，不支持旧式 `.cmd` / `.bat` 包装脚本（避免命令行转义损坏参数）。若 GUI 进程继承的 `PATH` 未包含新安装的 CLI，插件会自动补读 Windows 注册表中的系统与用户 `PATH`；请勿填写仅存在于 WSL 内部的路径。
 - **多客户端会话共享**：若同一个 Codex 线程已被桌面端其他 Codex 客户端打开，默认（`codex.attachedOwner: true`）会通过本地 IPC 路由委托持有方执行本轮；如需与外部客户端完全隔离，可配置独立的 `codex.home` 目录（隔离后需单独登录一次）。
 
 #### Claude Code (`claude`)
 - 插件已内置 `@anthropic-ai/claude-agent-sdk`，无需额外开启 ACP 模式；只要本机已完成 Claude Code 登录或在 `~/.claude/settings.json` 配置好环境变量即可直接使用。
-- **选择核心**：在本机「设置 → 智能体引擎 → 常规 → Claude Code → 运行组件」选择来源。默认使用 **SDK 配套版**，旧设置无需迁移。**系统 CLI** 只查找宿主 `PATH` 中的 `claude`。**手动指定路径** 需要保存可执行文件的绝对路径（Windows 使用 `.exe`）。点击「检测并刷新」查看外部 CLI 版本及模型列表。SDK 版本与核心版本分开显示。
-- **独立安装或升级**：选择 **Together 托管版**，点击「查询官方版本」并确认。插件从官方 npm 渠道下载独立副本，验证 SHA-512、版本和 SDK 初始化握手后才启用，失败时保留原托管副本。首次安装成功前此模式不可用。宿主设置 `cliInstallTimeoutMs: false` 时只能使用已有副本。
+- **选择核心**：在本机「设置 → 智能体引擎 → 常规 → 引擎配置 → Claude Code → 运行组件」选择来源。默认使用 **SDK 配套版**，旧设置无需迁移。若平台组件未装好，点击 **使用托管版** 后再自动准备。**系统 CLI** 自动查找本机 `claude`。**手动指定路径** 需要保存可执行文件的绝对路径（Windows 使用 `.exe`）。点击「检测并刷新」查看外部 CLI 版本及模型列表。SDK 版本与核心版本分开显示。
+- **独立安装或升级**：选择 **Together 托管版**，点击「自动准备组件」或「查询官方版本」并确认。插件从 npm 或经签名验证的镜像下载独立副本，验证 SHA-512、版本和 SDK 初始化握手后才启用，失败时保留原托管副本。首次安装成功前此模式不可用。宿主设置 `cliInstallTimeoutMs: false` 时只能使用已有副本。
 - **生效时机**：切换或升级无需重启 DSH，新连接使用所选核心；正在执行的轮次和待续接的后台任务保留原连接。找不到所选文件时不会自动改用其他来源。若外部版本不兼容，请切回 SDK 配套版。切换 CLI 不切换账号。
 - 每个 DSH 会话维护一条串行长连接（`persistSession: true`），完整支持原生 `AskUserQuestion` 交互问答、子代理与后台监控任务。
 - **第三方兼容网关模型映射**：部分第三方 Anthropic 兼容网关仅接受严格的 `user` / `assistant` 消息角色，不支持 Opus 4.7+ 引入的新控制消息形态。此时可通过 `claude.modelOverrides` 将档位映射到网关实际模型 ID，使 SDK 自动适配兼容请求格式。
@@ -108,13 +116,13 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 #### ZCode (`zcode`)
 - **无需独立 CLI**：安装 **ZCode 桌面客户端**后，可登录账号或配置个人 API 供应商。个人 API 供应商不要求登录 ZCode 账号。
 - **自动发现**：macOS 先查找 `/Applications` 和 `~/Applications`，再通过 Spotlight 查找且校验 ZCode 的发行方签名；Windows 查找标准路径和卸载注册表。Together 启动的是内置 `zcode.cjs` 核心，而不是桌面应用。
-- **自定义应用路径**：在 **设置 → 智能体引擎 → 常规 → ZCode**，macOS 桌面端可点 **选择应用**，也可直接输入 `.app` 或 `zcode.cjs` 的完整路径。保存并重启 DSH 生效。Spotlight 未索引该应用或应用未通过签名校验时，请手动指定路径。
+- **自定义应用路径**：在 **设置 → 智能体引擎 → 常规 → 引擎配置 → ZCode**，macOS 桌面端可点 **选择应用**，也可直接输入 `.app` 或 `zcode.cjs` 的完整路径。保存并重启 DSH 生效。Spotlight 未索引该应用或应用未通过签名校验时，请手动指定路径。
 - **模型变更**：Together 读取 ZCode 配置中的个人供应商，并从 ZCode 内置注册表补充模型信息。向已有 API 供应商添加模型后，刷新模型选择器即可。ZCode 4.0 的运行进程会重载注册表，无需重启 DSH。
 - **模型与套餐发现**：自动读取桌面端已配置的个人供应商模型（`provider/model`）以及已认证的官方个人 GLM Coding Plan 套餐模型（体验套餐因静态密钥限制仍仅限原桌面端使用）。
 
 #### 五大 ACP 引擎 (`copilot` / `opencode` / `antigravity` / `cursor` / `grok`)
-- **必须安装官方 CLI**：即使你平时已经在用 **Cursor** 或 **Antigravity** 的桌面 IDE，也必须安装并登录其对应的官方命令行工具（`agent` / `agy`），因为插件通过标准 ACP 协议与本地 CLI 二进制通信。
-- **自动发现与手动指定路径**：启动时，插件会自动将 `PATH` 中检测到可执行文件的 ACP 引擎加入模型选择器。若可执行文件不在默认 `PATH` 中，请前往 **设置 → 智能体引擎 → 常规**，展开对应引擎，打开**运行组件 → 手动指定路径**。填写绝对路径并保存，**重启 DSH** 后应用。检测找不到可用组件或已有保存路径时，编辑区会自动展开。
+- **运行组件**：Cursor 和 Antigravity 需要各自的官方命令行组件（`agent` / `agy`），仅安装桌面 IDE 不够。可在设置里自动准备，再按厂商要求完成外部配置。
+- **自动检测与手动路径**：优先复用已有组件。Windows、macOS 还检查用户的 `.local/bin`，OpenCode 另查 `.opencode/bin`。自动准备可用时，手动路径默认折叠。若需指定已有安装，在「运行组件 → 手动指定路径」保存绝对路径，按提示重启 DSH。
 - **各 ACP 引擎专属细节**：
   - **Cursor (`agent acp`)**：在 Windows 上除原生 `.exe` 外，还专门支持官方安装器生成的 `agent.cmd` 与 `cursor-agent.cmd`——插件会自动定位并直接调用安装包内的 `node.exe` 与 `index.js`，无需手工拆解脚本。
   - **GitHub Copilot (`copilot --acp --stdio`)**：每轮自动分配带随机鉴权令牌的本地回环 HTTP 端点来桥接共享的 DSH MCP 工具，轮次结束立即销毁。
@@ -320,7 +328,9 @@ Together 将 ACP v1 的 `plan` 通知、Codex 的 `turn/plan/updated`、成功�
 | `lightweightSessionReferences` | `boolean` | `true` | 将 `@会话` 引用转写为轻量 `@sessionId` + `dsh_session_query` 查阅提示。 |
 | `modelProbeWarmup` | `boolean` | `false` | 插件加载时是否预热探测非 ACP 引擎的模型目录。 |
 | `modelInsightsRefreshHours` | `number \| false` | `168` | 模型信息卡快照后台更新间隔（小时，范围 `1–720`）；设为 `false` 仅用内置离线快照。 |
-| `cliInstallTimeoutMs` | `number \| false` | `300000` | 暂存和验证 CLI 安装的超时（毫秒）。设为 `false` 禁止新安装，不改变已选运行组件。 |
+| `cliInstallTimeoutMs` | `number \| false` | `1200000` | 下载、解包和验证 CLI 的总时限（毫秒）。设为 `false` 禁止新安装，不改变已选组件。 |
+| `cliDownloadIdleMs` | `number` | `20000` | 单次请求等待进度的时限（毫秒）。npm 按每 256 KiB 刷新，其他来源按数据块刷新。 |
+| `cliDownloadParallelism` | `number` | `6` | 支持分段的校验包最多同时下载的分段数（整数 `1–8`）。 |
 | `pluginUpdateTimeoutMs` | `number` | `15000` | 已认证用户手动检查 GitHub Release 的超时（毫秒），包括响应正文读取。 |
 | `autoApprovePresets` | `string[]` | `['auto-approve']` | 触发插件 AI 自动审批审查员的权限预设 ID 列表。 |
 | `gatedToolPrefixes` | `string[]` | `['mcp__']` | 强制纳入 DSH 审批门控的工具名前缀列表。 |
@@ -343,7 +353,7 @@ Together 将 ACP v1 的 `plan` 通知、Codex 的 `turn/plan/updated`、成功�
 | 命名空间与字段 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | **`codex.enabled`** | `boolean` | `true` | 是否在当前 Profile 暴露 Codex 引擎。 |
-| **`codex.launchMode`** | `'system' \| 'bundled'` | `'system'` | 使用本机安装的 `codex` CLI 或插件随附的兼容包。 |
+| **`codex.launchMode`** | `'system' \| 'bundled'` | `'system'` | 使用本机 Codex 或独立准备的固定兼容版本。 |
 | **`codex.binaryPath`** | `string` | `PATH` 自动解析 | 系统模式下 `codex` 可执行文件的绝对路径。 |
 | **`codex.home`** | `string` | `~/.codex` | 为受管 Codex 进程指定独立的 `CODEX_HOME` 隔离目录。 |
 | **`codex.attachedOwner`** | `boolean` | `true` | 线程被其他桌面客户端持有时，是否通过本地 IPC 委托该客户端执行。 |
@@ -408,7 +418,7 @@ plugins:
 
 ### 8.2 内置诊断工具
 
-1. **运行环境检测**：打开 **设置 → 智能体引擎 → 常规**，展开任意引擎点击**检测并刷新**，可直接查看解析到的二进制绝对路径、CLI 版本号、模型列表与未显示额度的具体原因（悬浮在刷新按钮上亦可查看提示）。
+1. **运行环境检测**：打开 **设置 → 智能体引擎 → 常规 → 引擎配置**，展开任意引擎点击**检测并刷新**，可直接查看解析到的二进制绝对路径、CLI 版本号、模型列表与未显示额度的具体原因（悬浮在刷新按钮上亦可查看提示）。
 2. **指令调试（Instruction Debugging）**：在「设置 → 常规」开启**指令调试**后，每轮注入给外部引擎的系统规则、交接信封、技能目录路径与共享工具清单都会生成可检视的追踪记录，方便核查上下文边界。
 
 ### 8.3 常见问题与已知边界
@@ -418,11 +428,11 @@ plugins:
 - **Q：如何识别外部引擎的轮次中断？**
   - **A**：外部引擎报告本轮中断且 DSH 未发起取消时，会话记录 `FEDERATED_HARNESS_INTERRUPTED`。该错误码不代表某种具体原因，也不会触发 DSH 原生模型请求重试。
 - **Q：我已经安装了 Cursor / Antigravity 桌面版，为什么引擎列表里看不到或提示未安装？**
-  - **A**：这两个引擎通过官方 CLI 的 ACP 接口通信，仅安装桌面 IDE 本体不包含 ACP CLI 入口。请安装官方 `agent`（Cursor CLI）或 `agy`（Antigravity CLI）并在终端完成一次登录，然后点击「检测并刷新」。
+  - **A**：在「运行组件」自动准备 `agent`（Cursor）或 `agy`（Antigravity），按厂商要求配置账号，再点击「检测并刷新」。桌面 IDE 不能替代对应的 CLI。
 - **Q：为什么 ZCode 找不到命令行工具？**
   - **A**：ZCode 没有独立 CLI，插件直接复用 **ZCode 桌面客户端**内置的运行时。见 [ZCode 配置](#zcode-zcode)。
 - **Q：Windows 上配置了 `codex` 但启动报错？**
-  - **A**：请确认使用的是原生 `codex.exe` 而非 `.cmd` / `.bat` 脚本或 WSL 内路径；若刚装完 CLI，可在「设置 → 常规 → Codex」点击检测或重启一次 DSH Desktop 以刷新系统 `PATH`。
+  - **A**：请确认使用的是原生 `codex.exe` 而非 `.cmd` / `.bat` 脚本或 WSL 内路径；若刚装完 CLI，可在「设置 → 常规 → 引擎配置 → Codex」点击检测或重启一次 DSH Desktop 以刷新系统 `PATH`。
 - **Q：使用第三方 Claude 兼容网关时，部分新模型提示角色不支持？**
   - **A**：部分中转网关只接受严格的 `user` / `assistant` 消息角色。请在配置中设置 `claude.modelOverrides` 映射到实际网关模型 ID，使 SDK 自动采用兼容请求格式。
 - **Q：在外部客户端（如独立的 Claude 终端或 Codex 窗口）里单独聊的内容会自动出现在 DSH 聊天记录里吗？**

@@ -32,11 +32,15 @@ English | [中文](README.zh.md)
 <a id="use-this-bundle"></a>
 ## 1. Installation & Upgrading
 
-The **Settings → Agent Engine** title shows the running plugin version and compact **GitHub**, **Report an issue**, and **Check for updates** buttons. Checking queries the latest stable GitHub Release only when clicked, then shows the result and a release-notes/download link below the title. A network error remains retryable. The check does not install a package or restart DSH; npm publication may follow the GitHub Release separately.
+Choose **Check for updates** beside **Settings → Agent Engine**. For registry installs, Together asks the DSH plugin manager for npm versions first. A definitive answer skips GitHub. Unsupported installs or failed checks fall back to GitHub Releases. Checking does not install or restart anything. Without GitHub, release notes, issue links and fallback checks may be unavailable; model insights can still use bundled or cached snapshots.
 
 The minimum full-support baseline is DSH `0.2.2-rc.5` with Cordis `4.1.0`. Tools remains optional: without the service or `tools.resolve()`, ordinary external turns and non-registry bridge tools remain available, but registry sharing (including goal/job proxies) is disabled. An available but broken admission API fails the turn; it never falls back to unrestricted execution. The published Tools `0.2.0-rc.2` package is tested for this limited fallback, not as a supported complete older host.
 
-### 1.1 Install via DSH CLI (Recommended)
+### 1.1 Install in Desktop (recommended)
+
+Open **DeepSeek Harness Desktop → Plugins → Add plugin**, enter `dsh-harness-together`, and enable it. If prompted to reload or restart Desktop, reopen the app to activate client UI extensions.
+
+### 1.2 Install via DSH CLI
 
 ```sh
 dsh plugin add dsh-harness-together
@@ -44,11 +48,7 @@ dsh plugin --profile web add dsh-harness-together
 dsh plugin remove dsh-harness-together
 ```
 
-### 1.2 Install via Desktop UI
-
-Open **DeepSeek Harness Desktop → Plugins → Add plugin**, enter `dsh-harness-together`, and enable it. If prompted to reload or restart Desktop, reopen the app to activate client UI extensions.
-
-### 1.3 Offline Archive (`.tgz` from GitHub Releases)
+### 1.3 Local archive (dependencies may still require network access)
 
 Download `dsh-harness-together-<version>.tgz` from [GitHub Releases](https://github.com/shkzhang/dsh-together/releases) and run:
 
@@ -70,7 +70,7 @@ Loading the plugin does not pre-spawn external agent processes in the background
 | Agent | Harness ID | Protocol / Driver | What to Install Locally | Default Launch / Discovery | Auth & Native Config Source |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **DeepSeek Harness** | `dsh` | Host built-in loop | Nothing extra | Built into DSH Host | DSH model providers & Profile settings |
-| **Codex** | `codex` | App Server (`stdio` / IPC) | Official `codex` CLI (or `bundled` mode) | `codex app-server` | `~/.codex` login, MCP & config |
+| **Codex** | `codex` | App Server (`stdio` / IPC) | Official `codex` CLI (automatic setup available) | `codex app-server` | `~/.codex` login, MCP & config |
 | **Claude Code** | `claude` | Official Agent SDK (bundled) | Claude Code login or gateway settings | SDK bundle, system CLI, managed CLI or custom path | `~/.claude` auth, Hooks, Skills & MCP |
 | **ZCode** | `zcode` | Desktop App Server (`stdio`) | **ZCode Desktop App** (no standalone CLI) | Auto-discovers bundled `zcode.cjs` | `~/.zcode` login, personal providers & plans |
 | **GitHub Copilot** | `copilot` | ACP (`stdio`) | GitHub Copilot official CLI | `copilot --acp --stdio` | Copilot CLI sign-in & config |
@@ -83,24 +83,32 @@ Loading the plugin does not pre-spawn external agent processes in the background
 
 ### 2.2 Per-Engine Setup & Platform Details
 
-In **Settings → Agent Engine → General**, expand the Harness and choose **Check official release** under **Runtime component** for system-mode Codex, Copilot, OpenCode, Antigravity, Cursor, or Grok CLI. Confirm the displayed official source and version. Together downloads a private copy and selects it only after the exact version and ACP or app-server handshake pass. It never installs or updates a CLI in the background, changes PATH, overrides a configured path, or signs in for you. If verification fails, the current runtime stays selected; restart is not required to activate a verified install. Check the model list separately for sign-in.
+Select an engine card in local **Settings → Agent Engine → General → Setup guide → Quick setup**. Choose **Detect and refresh** for an existing installation. Otherwise choose **Prepare automatically**, review the version and channel, then **Install this version**. Together downloads only after confirmation and selects a separate copy after version and protocol checks. It never changes PATH or overwrites an existing install. An unsuccessful check leaves the previous version active. If the handshake requires authentication, configure the official app or tool and choose **Recheck and activate**. Reopening the panel does not require a new download. Detection and model lists do not establish model access. CC Switch can also configure providers for Codex and Claude Code.
 
-The managed installer supports published x64 and ARM64 builds on macOS, Linux, and Windows. Platforms without a supported package or system archive extractor show the official instructions instead. Linux support depends on the publisher's libc builds. Cursor on Windows may also require Git for Windows. Bundled Codex and Claude Code use plugin dependencies; ZCode still requires its desktop app.
+Windows, macOS and Linux use available x64 or ARM64 builds. Managed installation does not invoke system npm, Node.js or Git. Archives require system tar; if it is missing, use the publisher’s instructions or specify an existing path. Linux builds also depend on libc. Cursor on Windows may need Git for Windows at runtime. ZCode still requires its desktop app.
+
+Codex, Claude Code, Copilot, OpenCode and Grok check official npm for release metadata first. On network or HTTP failures, Together checks npm-signed metadata from npmmirror. Mirrors can lag: review the version on first install. If a newer managed version is active, Together shows both versions and keeps the current one. If Windows finds only a `.cmd` or `.bat` launcher, select a native `.exe` or a managed copy.
+
+After confirmation of a release from official npm, Together samples the same build from both sources and prefers the faster one. It verifies npm and Antigravity files against SHA-512. Where supported, it downloads parts in parallel and resumes interrupted parts within the same installation. Servers without range support and Cursor use whole-file downloads. The guide displays speed, bytes received and verification status.
+
+The guide’s **Network diagnostics** checks npm, npmmirror, GitHub, Cursor and Antigravity separately. The last two checks cover the publisher’s release metadata and package URL, not the npm mirror. If a publisher is unreachable, reuse a local copy or specify its path. Reachability does not verify account or model access. **Advanced settings** offers automatic, system, manual and direct modes. Manual proxy addresses must use `http://host:port` without credentials. Select **General** at the top left to return to engine ordering, toggles, paths and new chat preferences.
+
+In automatic mode, public downloads honor the DSH proxy environment first. Otherwise Together checks the current macOS or Windows user’s fixed HTTPS proxy and domain exceptions. It does not execute PAC scripts or connect directly to SOCKS proxies. Use a manual HTTP proxy on those networks. This does not configure the engines or affect host downloads before Together is installed.
 
 #### DSH (`dsh`)
 - Uses the host DeepSeek Harness loop, models, skills, and tools directly.
 - When starting a new session or switching back to `dsh` from an external harness, DSH Together validates any persisted reasoning `effort` against the active native DSH model's advertised capabilities and automatically falls back to that model's advertised default when unsupported.
 
 #### Codex (`codex`)
-- **System CLI mode (`codex.launchMode: "system"`, default)**: Resolves an explicit path, a Together-managed install, or `codex` on Host `PATH` and verifies `codex --version` before starting `codex app-server`.
-- **Bundled mode (`codex.launchMode: "bundled"`)**: Uses the plugin's bundled `@openai/codex` distribution without requiring a global CLI install.
+- **System mode (default)**: Check explicit paths, the active managed copy, then Host `PATH`. Without a search-path override, also check the user’s `.local/bin` and common Codex app locations. Check `codex --version` before launch.
+- **Compatibility mode (`codex.launchMode: "bundled"`)**: Use the separately managed `0.153.4` release or reuse a matching legacy installation. New plugin installs do not pull in Codex automatically. Confirm the pinned version in Settings if missing.
 - **Windows specifics**: System mode requires a native `codex.exe` binary (legacy `.cmd` / `.bat` npm shims are rejected to prevent shell-quoting corruption). If the GUI process inherited a stale `PATH`, the plugin automatically re-reads Machine and User `PATH` from the Windows Registry. Do not point `binaryPath` at WSL-only Linux paths.
 - **Shared thread ownership**: When another desktop Codex client already owns the active thread, `codex.attachedOwner: true` (default) delegates the turn through the local IPC router; set a dedicated `codex.home` if you prefer complete isolation (requires signing in once inside that isolated home).
 
 #### Claude Code (`claude`)
 - `@anthropic-ai/claude-agent-sdk` is bundled out of the box — no external ACP flag is needed. Sign in with Claude Code or configure `~/.claude/settings.json` and it works immediately.
-- **Select a CLI** in local **Settings → Agent Engine → General → Claude Code → Runtime component**. Existing settings default to **Bundled with SDK**. **System CLI** looks up `claude` only on the Host `PATH`. **Custom path** requires an absolute executable path (`.exe` on Windows). Choose **Detect and refresh** to check the external CLI version and model list. The panel reports SDK and CLI versions separately.
-- **Install or update independently**: select **Managed by Together**, choose **Check official release**, and confirm. Together downloads a separate copy from the official npm registry and checks its SHA-512, version and SDK initialization handshake before activation. A failed check preserves the previous managed copy. This mode requires a successful first install. With `cliInstallTimeoutMs: false`, only an existing copy can be used.
+- **Select a CLI** in local **Settings → Agent Engine → General → Engine configuration → Claude Code → Runtime component**. Existing settings default to **Bundled with SDK**. If the platform component is missing, choose **Use managed version** and then **Prepare automatically**. **System CLI** detects a local `claude` executable. **Custom path** requires an absolute executable path (`.exe` on Windows). Choose **Detect and refresh** to check the external CLI version and model list. The panel reports SDK and CLI versions separately.
+- **Install or update independently**: select **Managed by Together**, choose **Prepare automatically** or **Check official release**, and confirm. Together downloads a separate copy from npm or its signature-verified mirror and checks its SHA-512, version and SDK initialization handshake before activation. A failed check preserves the previous managed copy. This mode requires a successful first install. With `cliInstallTimeoutMs: false`, only an existing copy can be used.
 - **When changes apply**: new connections use the selected CLI without restarting DSH. Active turns and pending background continuations retain their original connection. Missing files do not trigger a fallback. If an external version is incompatible, select the SDK bundle again. Switching executables does not switch accounts.
 - Maintains a persistent per-session SDK connection (`persistSession: true`), supporting native `AskUserQuestion` prompts, subagents, and background monitor tasks.
 - **Strict-role gateway compatibility**: For third-party Anthropic-compatible gateways that accept only strict `user` / `assistant` message roles (and reject newer Opus 4.7+ control frames), map capability profiles to concrete gateway model IDs via `claude.modelOverrides`.
@@ -108,13 +116,13 @@ The managed installer supports published x64 and ARM64 builds on macOS, Linux, a
 #### ZCode (`zcode`)
 - **Desktop App runtime (no standalone CLI)**: Install **ZCode Desktop**, then sign in or configure a personal API provider. Personal providers do not require a ZCode account.
 - **Automatic discovery**: On macOS, Together checks `/Applications` and `~/Applications` first, then looks for publisher-signed ZCode bundles in the Spotlight index; on Windows, it checks standard paths and the uninstall registry. Together launches the bundled `zcode.cjs` core, not the desktop app.
-- **Custom app path**: In **Settings → Agent Engine → General → ZCode**, use **Choose App** on macOS Desktop or enter the full path to the `.app` or `zcode.cjs`. Save and restart DSH to apply the override. Enter a path manually if Spotlight cannot find or verify the bundle.
+- **Custom app path**: In **Settings → Agent Engine → General → Engine configuration → ZCode**, use **Choose App** on macOS Desktop or enter the full path to the `.app` or `zcode.cjs`. Save and restart DSH to apply the override. Enter a path manually if Spotlight cannot find or verify the bundle.
 - **Model changes**: Together reads the personal providers configured in ZCode and adds metadata from ZCode's built-in registry. After adding a model to an existing API provider, refresh the model picker. ZCode 4.0's running core reloads the registry without restarting DSH.
 - **Models & Coding Plans**: Exposes personal provider models (`provider/model`) alongside authenticated official personal GLM Coding Plan models (trial gateway plans that reject static keys remain desktop-only).
 
 #### Five ACP Harnesses (`copilot` / `opencode` / `antigravity` / `cursor` / `grok`)
-- **Official CLI required**: Even if you already use the **Cursor** or **Antigravity** desktop IDE, you must install and sign in to its official CLI (`agent` / `agy`) so DSH Together can connect over standard ACP `stdio`.
-- **Auto-discovery & custom Runtime Path**: On startup, any ACP engine whose binary is found on `PATH` automatically appears in the model picker. For custom install locations, open **Settings → Agent Engine → General**, expand the target engine and open **Runtime component → Set path manually**. Save the absolute path and **restart DSH** to apply it. The path editor opens automatically when detection finds no usable runtime or a path is already saved.
+- **Runtime component**: Cursor and Antigravity need their official CLI (`agent` / `agy`), not just the desktop IDE. Prepare it in Settings and complete any account setup in the publisher’s tool.
+- **Detection and manual paths**: Reuse existing components. Windows and macOS also check the user’s `.local/bin`, plus `.opencode/bin` for OpenCode. When automatic preparation is available, the manual path editor starts collapsed. For an existing install, save the absolute path under **Runtime component → Set path manually** and restart DSH when prompted.
 - **Engine-specific behavior**:
   - **Cursor (`agent acp`)**: On Windows, in addition to native `.exe` binaries, official `agent.cmd` and `cursor-agent.cmd` wrappers are supported directly — DSH Together resolves and launches the co-located bundled `node.exe` and `index.js` without invoking `cmd.exe`.
   - **GitHub Copilot (`copilot --acp --stdio`)**: Bridges shared DSH MCP tools over a per-turn authenticated loopback HTTP endpoint that closes immediately when the turn finishes.
@@ -164,7 +172,7 @@ Hovering or keyboard-focusing any model row in the picker opens a **Model Inform
 
 ### 3.4 Live Plan Quotas & Hover Breakdown
 
-Both the picker footer and collapsed engine rows in **Settings → General** display native subscription plan quotas (separate from DSH token metering):
+Both the picker footer and collapsed engine rows in **Settings → General → Engine configuration** display native subscription plan quotas (separate from DSH token metering):
 
 - **Ring / Bar styles & hover popover**: Choose **Sector Rings** or **Progress Bars**; hover the quota labels or charts to see remaining percentages and exact reset dates for each time window (`5h`, `7d`, monthly) and model pool (e.g., Gemini and Claude). Blank space to the right does not open the popover.
 - **Quota sources per engine**:
@@ -320,7 +328,9 @@ Most everyday settings can be configured live in **Settings → Agent Engine**. 
 | `lightweightSessionReferences` | `boolean` | `true` | Rewrite `@session` mentions into compact `@sessionId` pointers + `dsh_session_query` hints. |
 | `modelProbeWarmup` | `boolean` | `false` | Probe enabled non-ACP model catalogs during plugin startup. |
 | `modelInsightsRefreshHours` | `number \| false` | `168` | Hours between background model-insight snapshot updates (`1–720`), or `false` for bundled-only. |
-| `cliInstallTimeoutMs` | `number \| false` | `300000` | Deadline in milliseconds for staging and verifying a CLI install. Set to `false` to disable new installs without changing a selected runtime. |
+| `cliInstallTimeoutMs` | `number \| false` | `1200000` | Total deadline in milliseconds for downloading, extracting and verifying a CLI. Set to `false` to disable new installs without changing the selected runtime. |
+| `cliDownloadIdleMs` | `number` | `20000` | Per-request progress deadline in milliseconds. Resets every 256 KiB for npm or every chunk for other sources. |
+| `cliDownloadParallelism` | `number` | `6` | Maximum simultaneous parts for digest-pinned files with range support (integer `1–8`). |
 | `pluginUpdateTimeoutMs` | `number` | `15000` | Deadline in milliseconds for an authenticated, user-requested GitHub Release check, including the response body. |
 | `autoApprovePresets` | `string[]` | `['auto-approve']` | Permission preset IDs answered by the AI auto-approve reviewer. |
 | `gatedToolPrefixes` | `string[]` | `['mcp__']` | Tool-name prefixes routed through DSH's approval chain. |
@@ -343,7 +353,7 @@ Most everyday settings can be configured live in **Settings → Agent Engine**. 
 | Field | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | **`codex.enabled`** | `boolean` | `true` | Expose Codex in the model picker. |
-| **`codex.launchMode`** | `'system' \| 'bundled'` | `'system'` | Run the host `codex` CLI or the bundled `@openai/codex` package. |
+| **`codex.launchMode`** | `'system' \| 'bundled'` | `'system'` | Run local Codex or the separately prepared compatibility version. |
 | **`codex.binaryPath`** | `string` | Resolved from `PATH` | Absolute path to `codex` in `system` mode. |
 | **`codex.home`** | `string` | `~/.codex` | Dedicated `CODEX_HOME` directory for isolated managed processes. |
 | **`codex.attachedOwner`** | `boolean` | `true` | Delegate turns over local IPC when another desktop Codex client owns the thread. |
@@ -408,7 +418,7 @@ DSH Together preserves the standard DSH Session JSONL format without custom brea
 
 ### 8.2 Built-in Diagnostics
 
-1. **Runtime & Quota Check**: Open **Settings → Agent Engine → General**, expand any harness, and click **Check & Refresh** to inspect the resolved binary path, detected CLI version, discovered models, and any quota diagnostic message (also shown when hovering the picker's refresh button).
+1. **Runtime & Quota Check**: Open **Settings → Agent Engine → General → Engine configuration**, expand any harness, and click **Check & Refresh** to inspect the resolved binary path, detected CLI version, discovered models, and any quota diagnostic message (also shown when hovering the picker's refresh button).
 2. **Instruction Debugging**: Enable **Instruction debugging** under **Settings → General** to record traceable snapshots of injected system rules, handoff envelopes, skill directories, and bridged tool manifests per turn.
 
 ### 8.3 Common Questions & Operational Boundaries
@@ -418,7 +428,7 @@ DSH Together preserves the standard DSH Session JSONL format without custom brea
 - **Q: What error code identifies an interrupted external turn?**
   - **A**: When an external engine reports an interrupted turn and DSH did not cancel it, the session records `FEDERATED_HARNESS_INTERRUPTED`. The code does not identify the cause or trigger native LLM request retries.
 - **Q: I installed the Cursor / Antigravity desktop IDE — why doesn't it show up as ready?**
-  - **A**: Both engines connect over ACP via their official CLIs (`agent` for Cursor, `agy` for Antigravity), which are installed separately from the GUI editor. Install the CLI, sign in once in your terminal, and click **Check & Refresh**.
+  - **A**: Prepare `agent` (Cursor) or `agy` (Antigravity) under **Runtime component**, configure the account as required by the publisher, and select **Detect and refresh**. A desktop IDE alone is not enough.
 - **Q: Why can't I find a ZCode CLI installer?**
   - **A**: ZCode has no standalone CLI; DSH Together drives the agent core bundled inside **ZCode Desktop**. See [ZCode configuration](#zcode-zcode).
 - **Q: `codex` fails to launch on Windows even though `codex` works in my terminal?**

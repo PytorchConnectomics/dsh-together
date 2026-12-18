@@ -11,7 +11,16 @@ export function isCliHarness(id: unknown): id is CliHarnessId {
 }
 
 export type CliInstallPlan =
+  | { readonly kind: 'older'; readonly current: string; readonly version: string; readonly channel: string }
+  | { readonly kind: 'resume'; readonly version: string; readonly ticket: string }
   | { readonly kind: 'manual'; readonly url: string; readonly reason: 'platform' | 'extractor' }
   | { readonly kind: 'install'; readonly url: string; readonly channel: string; readonly version: string; readonly ticket: string }
 
-export type CliInstallResult = { readonly status: 'ready' | 'install-failed' | 'version-failed' | 'protocol-failed' | 'authentication-required' | 'expired' | 'busy'; readonly version?: string | undefined }
+export interface CliProgress {
+  readonly phase: 'downloading' | 'retrying' | 'verifying'
+  readonly received: number
+  readonly total?: number | undefined
+  readonly mirror: boolean
+}
+
+export type CliInstallResult = { readonly status: 'ready' | 'install-failed' | 'download-failed' | 'timeout' | 'integrity' | 'older' | 'version-failed' | 'protocol-failed' | 'authentication-required' | 'expired' | 'busy'; readonly version?: string | undefined }

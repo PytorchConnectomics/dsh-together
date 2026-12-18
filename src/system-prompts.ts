@@ -93,6 +93,9 @@ export type DshSectionCategory = 'core' | 'tool' | 'mcp' | 'plugin'
 
 /** One discovered DSH system prompt section exposed to Settings UI. */
 export interface DshPromptSectionInfo {
+  /** Live plugin instructions for external engines; never written to the native section cache. */
+  readonly externalText?: string
+  readonly alwaysShared?: boolean
   readonly name: string
   readonly text: string
   readonly chars: number

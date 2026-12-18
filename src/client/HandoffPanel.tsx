@@ -52,7 +52,7 @@ interface Props extends PropsLocale<'federatedHarness'> {
  * @param props Locale and confirmed settings.
  * @returns Strategy controls, automatic tools, and searchable sharing controls.
  */
-export function HandoffPanel({ t, model }: Props) {
+export function HandoffPanel({ t, model, active = true }: Props & { active?: boolean }) {
   const [groups, setGroups] = useState<readonly CatalogGroup[]>([])
   const [automaticallyShared, setAutomaticallyShared] = useState<readonly string[]>([])
   const [query, setQuery] = useState('')
@@ -81,11 +81,12 @@ export function HandoffPanel({ t, model }: Props) {
   }, [])
 
   useEffect(() => {
+    if (!active) return
     const controller = new AbortController()
     lifecycle.current = controller
     void loadCatalog()
     return () => { controller.abort() }
-  }, [loadCatalog, model.settings.team])
+  }, [active, loadCatalog, model.settings.team])
 
   const toggleTools = (tools: readonly CatalogTool[], enabled: boolean): void => {
     model.save({ sharedTools: Object.fromEntries(tools.map(tool => [tool.name, enabled])) })

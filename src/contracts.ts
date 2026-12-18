@@ -578,6 +578,7 @@ export interface HarnessTurnResult {
 
 /** Local runtime facts, distinct from model access or account authentication. */
 export interface HarnessRuntimeDetails {
+  readonly windowsWrapper?: boolean
   readonly status: 'resolved' | 'verified' | 'unavailable' | 'probe-failed'
   readonly source?: 'managed' | 'explicit' | 'env' | 'path' | 'bundled' | 'sdk' | 'app'
   readonly executable?: string

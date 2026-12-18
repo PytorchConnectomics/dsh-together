@@ -1482,7 +1482,7 @@ describe('FederatedHarnessRuntime', () => {
       expect(owner.snapshotEvents().some(event => event.type === 'assistant/message')).toBe(true)
       await wait
     })
-    ctx.provide('genuiAnswerPresentation' as never, { guidance: '', completed } as never)
+    ctx.federatedHarness.registerExtensionPrompt({ id: 'ui:test', label: 'Test UI', text: 'Draw a chart.', completed })
     ctx.federatedHarness.register({
       info: info(),
       runTurn: async request => {

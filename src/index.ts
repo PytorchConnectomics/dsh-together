@@ -1,6 +1,7 @@
+import { createDownloadNetwork } from './public-download.ts'
 import { CliInstaller } from './cli-install.ts'
 import { checkPluginUpdate } from './plugin-update.ts'
-import { verifyCli } from './cli-verify.ts'
+import { installedCliVersion, verifyCli } from './cli-verify.ts'
 import type { CliHarnessId } from './cli-install-contract.ts'
 import { HARNESS_IDS, isAcpHarness } from './harness-ids.ts'
 /**
@@ -30,7 +31,7 @@ import type { AcpHarnessId, RuntimePathHarnessId } from './harness-ids.ts'
 import { AcpManagedProvider, ANTIGRAVITY_ACP, COPILOT_ACP, CURSOR_ACP, GROK_ACP, OPENCODE_ACP, acpProviderInfo, type AcpProviderConfig } from './providers/acp.ts'
 import type { ExternalHarnessId, HarnessId, HarnessMode, HarnessModelInfo, HarnessProvider, NewConversationDefaults } from './contracts.ts'
 import { ClaudeManagedProvider, claudeProviderInfo, type ClaudeProviderConfig } from './providers/claude.ts'
-import type { CodexLaunchMode } from './providers/codex-launch.ts'
+import { CODEX_COMPAT_VERSION, type CodexLaunchMode } from './providers/codex-launch.ts'
 import { CodexManagedProvider, codexProviderInfo, resolveCodexHome, type CodexProviderConfig } from './providers/codex.ts'
 import { DEFAULT_ZCODE_QUOTA_TIMEOUT_MS, type ZcodeQuotaConfig } from './providers/zcode-quota.ts'
 import { NativeQuotaStore } from './native-quota-store.ts'
@@ -82,6 +83,7 @@ export { DshTurnProjector, streamForContent } from './projector.ts'
 export {
   FederatedHarnessRuntime,
   type AlwaysSharedToolsOptions,
+  type ExtensionPrompt,
   type FederatedHarnessRuntimeConfig,
 } from './runtime.ts'
 export {
@@ -243,6 +245,10 @@ export interface Config {
   readonly modelInsightsRefreshHours?: number | false
   /** Deadline for staging and verifying a requested CLI install, or false to disable installation. */
   readonly cliInstallTimeoutMs?: number | false
+  /** Maximum wait for transfer progress on a single download request. */
+  readonly cliDownloadIdleMs?: number
+  /** Concurrent requests for ranges of a digest-pinned file. */
+  readonly cliDownloadParallelism?: number
   /** Deadline for a user-requested plugin release check, including its response body. */
   readonly pluginUpdateTimeoutMs?: number
   /**
@@ -409,6 +415,8 @@ export const Config: z<Config> = z.object({
   modelInsightsRefreshHours: z.union([z.number().step(1).min(MODEL_INSIGHTS_MIN_REFRESH_HOURS)
     .max(720), z.const(false)]),
   cliInstallTimeoutMs: z.union([z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS), z.const(false)]),
+  cliDownloadIdleMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS),
+  cliDownloadParallelism: z.number().step(1).min(1).max(8),
   pluginUpdateTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS),
   autoApprovePresets: z.array(z.string().min(1)).default([...DEFAULT_AUTO_APPROVE_PRESETS]),
   gatedToolPrefixes: z.array(z.string().min(1)).default([...DEFAULT_GATED_TOOL_PREFIXES]),
@@ -442,6 +450,8 @@ interface ResolvedConfig {
   readonly modelProbeWarmup: boolean
   readonly modelInsightsRefreshHours: number | false
   readonly cliInstallTimeoutMs: number | false
+  readonly cliDownloadIdleMs: number
+  readonly cliDownloadParallelism: number
   readonly pluginUpdateTimeoutMs: number
   readonly autoApprovePresets: readonly string[]
   readonly gatedToolPrefixes: readonly string[]
@@ -474,7 +484,9 @@ function resolveConfig(config: Config): ResolvedConfig {
     maxHistoryMessages: config.maxHistoryMessages ?? DEFAULT_MAX_HISTORY_MESSAGES,
     modelProbeWarmup: config.modelProbeWarmup ?? false,
     modelInsightsRefreshHours: config.modelInsightsRefreshHours ?? DEFAULT_MODEL_INSIGHTS_REFRESH_HOURS,
-    cliInstallTimeoutMs: config.cliInstallTimeoutMs ?? 5 * 60_000,
+    cliInstallTimeoutMs: config.cliInstallTimeoutMs ?? 20 * 60_000,
+    cliDownloadIdleMs: config.cliDownloadIdleMs ?? 20_000,
+    cliDownloadParallelism: config.cliDownloadParallelism ?? 6,
     pluginUpdateTimeoutMs: config.pluginUpdateTimeoutMs ?? 15_000,
     autoApprovePresets: config.autoApprovePresets ?? DEFAULT_AUTO_APPROVE_PRESETS,
     gatedToolPrefixes: config.gatedToolPrefixes ?? DEFAULT_GATED_TOOL_PREFIXES,
@@ -562,11 +574,12 @@ export function apply(ctx: Context, config: Config = {}): void {
     return profile.acp[id].enabled && profile.acp[id].provider.binaryPath === undefined
   }
   const savedPaths = readSavedRuntimePaths()
+  const compatibility = profile.codex.enabled && profile.codex.provider.launchMode === 'bundled' && profile.codex.provider.binaryPath === undefined
   const userPath = (id: RuntimePathHarnessId) => canSetRuntimePath(id) ? savedPaths[id] : undefined
   const pathPolicy = (id: RuntimePathHarnessId): Pick<LoadedHarnessPolicy, 'runtimePathEditable' | 'appliedRuntimePath' | 'cliInstallEnabled'> => {
     const path = userPath(id)
     return { runtimePathEditable: canSetRuntimePath(id),
-      cliInstallEnabled: profile.cliInstallTimeoutMs !== false && id !== 'zcode' && canSetRuntimePath(id) && path === undefined, ...(path === undefined ? {} : { appliedRuntimePath: path }) }
+      cliInstallEnabled: profile.cliInstallTimeoutMs !== false && id !== 'zcode' && (canSetRuntimePath(id) || (id === 'codex' && compatibility)) && path === undefined, ...(path === undefined ? {} : { appliedRuntimePath: path }) }
   }
   const codexPath = userPath('codex')
   const zcodePath = userPath('zcode')
@@ -668,11 +681,21 @@ export function apply(ctx: Context, config: Config = {}): void {
     : id === 'claude' ? { kind: 'claude' as const, config: resolved.claude.provider }
       : { kind: 'acp' as const, config: resolved.acp[id].provider, product: ACP_BY_ID[id] }
   let probeContext: Context | undefined
+  const network = createDownloadNetwork(federatedRoot(), resolved.pluginUpdateTimeoutMs)
   const cliInstaller = new CliInstaller({
+    fetcher: network.fetcher,
+    forTransfer: network.forTransfer,
+    pinnedCodex: compatibility ? CODEX_COMPAT_VERSION : undefined,
     root: resolve(federatedRoot(), 'managed-cli'),
     timeoutMs: resolved.cliInstallTimeoutMs,
+    idleMs: resolved.cliDownloadIdleMs,
+    parallelism: resolved.cliDownloadParallelism,
+    async installedVersion(id, path, signal) {
+      return probeContext && installedCliVersion(probeContext, probeConfig(id), path, signal)
+    },
     allowed: id => resolved.cliInstallTimeoutMs !== false && probeContext !== undefined
-      && (id === 'claude' ? claudeEnabled : canSetRuntimePath(id) && savedPaths[id] === undefined && readSavedRuntimePaths()[id] === undefined),
+      && (id === 'claude' ? claudeEnabled && readSavedClaudeRuntime().source === 'managed'
+        : (id === 'codex' && compatibility) || (canSetRuntimePath(id) && savedPaths[id] === undefined && readSavedRuntimePaths()[id] === undefined)),
     async verify(id, executable, version, signal) {
       const owner = probeContext
       return owner === undefined ? 'protocol-failed' : verifyCli(owner, probeConfig(id), executable, version, signal)
@@ -689,6 +712,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ...(detectedHarnesses === undefined ? {} : { detectedHarnesses }),
   }, newConversationDefaults)
   const promptSections = createDshPromptSectionController(ctx, {
+    isAlwaysSharedPrompt: (name): boolean => runtime.isAlwaysSharedPrompt(name),
     federatedRoot: notesRoot,
     readSettings: () => readRemoteBridgeSettings(),
   })
@@ -719,7 +743,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     seedSelection,
     localHarnesses,
     catalog,
-    collectDshSections: (agent, selections, harness) => promptSections.collectSelectedSectionsForHarness(agent, selections, harness),
+    collectDshSections: (agent, selections, harness, reserved) => promptSections.collectSelectedSectionsForHarness(agent, selections, harness, reserved),
   })
   let configuredMembers: ConfiguredMembers | undefined
   ctx.inject(['subagents', 'agents', 'sessions', 'tools', 'llm'], memberCtx => {
@@ -942,8 +966,9 @@ export function apply(ctx: Context, config: Config = {}): void {
       federatedRoot: notesRoot, localHarnesses, canSetRuntimePath,
       ...(claudeEnabled ? { refreshClaudeDiscovery } : {}),
       modelInsightsRefreshHours: resolved.modelInsightsRefreshHours,
-      checkPluginUpdate: () => checkPluginUpdate(resolved.pluginUpdateTimeoutMs),
-      listPromptSections: () => promptSections.listSections(),
+      network,
+      checkPluginUpdate: () => checkPluginUpdate(resolved.pluginUpdateTimeoutMs, network.fetcher),
+      listPromptSections: async () => runtime.extensionPromptCatalog(await promptSections.listSections()),
       listAlwaysSharedTools: () => runtime.listAlwaysSharedTools(),
       ...(resolved.cliInstallTimeoutMs === false ? {} : { cliInstaller }),
     })

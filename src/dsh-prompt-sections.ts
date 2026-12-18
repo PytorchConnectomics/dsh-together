@@ -60,6 +60,7 @@ export interface DshPromptSectionController {
     agent: Agent | undefined,
     selections: DshPromptSelections | undefined,
     harness: HarnessId,
+    reserved?: { has(name: string): boolean },
   ): Promise<readonly string[]>
   /** Cleanly remove all per-agent hooks and event listeners. */
   dispose(): void
@@ -197,6 +198,7 @@ function buildSectionInfos(assembly: AssemblyShape): DshPromptSectionInfo[] {
 export function createDshPromptSectionController(
   ctx: Context,
   options: {
+    readonly isAlwaysSharedPrompt?: (name: string) => boolean
     readonly readSettings: () => SystemPromptSettings
     readonly federatedRoot?: string
   },
@@ -250,7 +252,7 @@ export function createDshPromptSectionController(
               if (section === null || typeof section !== 'object' || typeof section.name !== 'string') continue
               if (TOGETHER_INTERNAL_SECTION_NAMES.has(section.name)) continue
               const state = resolveDshSectionState(selections, 'dsh', section.name)
-              if (!state.enabled) {
+              if (!state.enabled && !options.isAlwaysSharedPrompt?.(section.name)) {
                 section.text = ''
               }
             }
@@ -382,6 +384,7 @@ export function createDshPromptSectionController(
     agent: Agent | undefined,
     selections: DshPromptSelections | undefined,
     harness: HarnessId,
+    reserved?: { has(name: string): boolean },
   ): Promise<readonly string[]> => {
     if (harness === 'dsh' || !hasAnyEnabledDshSection(selections, harness)) return []
     const assembled = await assembleOriginal(agent)
@@ -397,6 +400,7 @@ export function createDshPromptSectionController(
       if (section === null || typeof section !== 'object' || typeof section.name !== 'string') continue
       if (section.name === '' || TOGETHER_INTERNAL_SECTION_NAMES.has(section.name) || seen.has(section.name)) continue
       seen.add(section.name)
+      if (reserved?.has(section.name)) continue
       const state = resolveDshSectionState(selections, harness, section.name)
       if (!state.enabled) continue
       const rawText = typeof section.text === 'string' ? section.text : ''

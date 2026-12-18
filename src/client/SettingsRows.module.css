@@ -853,6 +853,13 @@
 }
 
 .manageHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.manageHeading > h3 {
   margin: 0;
   font-size: var(--dsh-content-font-size-secondary, 13px);
   font-weight: 500;
@@ -865,7 +872,6 @@
   gap: 0;
   text-shadow: none;
 }
-.manageHeading { margin-bottom: 8px; }
 
 /* Harnesses form one grouped list: a shared frame with dividers between rows. */
 .manageHarness {

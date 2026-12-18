@@ -5,9 +5,11 @@
  */
 import type { Extension } from './extension-manager.ts'
 
+import { intelligentUiExamples } from './IntelligentUiExample.tsx'
+
 export type IntroLocale = 'zh' | 'en'
 
-export interface ExtensionIllustration {
+export type ExtensionIllustration = ReturnType<typeof intelligentUiExamples>[number] | {
   readonly id: string
   readonly label: string
   readonly caption: string
@@ -319,6 +321,8 @@ function goalPlusLoopSvg(locale: IntroLocale): string {
 export function extensionIllustrations(name: Extension, locale: IntroLocale): readonly ExtensionIllustration[] {
   const isZh = locale === 'zh'
   switch (name) {
+    case 'dsh-intelligent-ui':
+      return intelligentUiExamples(locale)
     case 'dsh-side-chat':
       return [
         {

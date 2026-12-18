@@ -1,6 +1,7 @@
 /** On-demand lookup of Together's latest public, stable GitHub release. */
 import { z } from 'zod'
 import { pluginReleaseSchema, type PluginRelease } from './plugin-update-contract.ts'
+import { publicDownload } from './public-download.ts'
 
 const githubReleaseSchema = z.object({ tag_name: z.string(), draft: z.literal(false), prerelease: z.literal(false) })
 
@@ -10,7 +11,7 @@ const githubReleaseSchema = z.object({ tag_name: z.string(), draft: z.literal(fa
  * @param fetcher - HTTP client, injectable for offline tests.
  * @returns The validated stable release tag; HTTP, timeout, and malformed responses reject.
  */
-export async function checkPluginUpdate(timeoutMs: number, fetcher: typeof fetch = fetch): Promise<PluginRelease> {
+export async function checkPluginUpdate(timeoutMs: number, fetcher: typeof fetch = publicDownload): Promise<PluginRelease> {
   const response = await fetcher('https://api.github.com/repos/shkzhang/dsh-together/releases/latest', {
     headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-harness-together' },
     signal: AbortSignal.timeout(timeoutMs),
