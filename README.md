@@ -257,8 +257,6 @@ dsh plugin --profile web add dsh-harness-together
 
 组件验证不代表账号可用。Together 不代为登录。Windows 若只找到 `.cmd` 或 `.bat` 启动脚本，请选原生 `.exe` 或使用托管版。下载慢时可在向导中查看进度和速度，打开 **网络诊断** 分别检查各个来源；[下载源、代理和平台限制](docs/README.zh.md#install)见使用手册。
 
-可选的独立插件 `dsh-cc-switch` 在 **设置 → CC Switch** 中切换宿主机的 Codex 或 Claude Code 直连配置，影响所有共用该配置的对话。Together 不依赖它。切换时若对应引擎有任务、待续接输出或探测，Together 会拒绝切换；空闲时会释放旧连接并清除该引擎的模型和额度缓存。在 CC Switch 中直接切换不会中断旧任务；插件联动时，Together 在下一次原生任务或模型查询前核对当前配置，变化后先释放旧连接。其他宿主进程和外部终端需要单独检查。
-
 在 **设置 → 智能体引擎 → 扩展功能** 管理侧边对话、智能标题、增强目标和智能界面。扩展均为可选项。可选择可信本地目录或检查并确认注册表中的包，安装后手动启用。仅注册表安装且 DSH 标为可更新的插件支持稳定版更新；本地链接请更新原目录。兼容的 `dsh-side-chat` 仅为已关联的侧边对话提供主对话记录。可在「交接与工具」关闭 `main_session_records`，也可在提示词设置中为指定引擎关闭 `side-chat:assistant`。
 
 **智能界面** 的扩展设置与插件详情页共用配置。启用插件后，「提示词」中的 `intelligent-ui:openui` 自动勾选并标记为「随插件启用」，不能单独关闭。外部引擎收到短指引，可按需读取 `intelligent-ui` 技能。Together 自动共享 `artifact`、`genui_validate` 和可用时的 `genui_preview`。停用插件即撤销注册，不改写个人设置。自动生成界面仍默认关闭。其他扩展可通过 `federatedHarness.registerExtensionPrompt({ id, label, text, alwaysShared: true })` 和 `federatedHarness.registerAlwaysSharedTools(names)` 注册提示词和工具，并用 `ctx.effect` 管理两者的注销函数。
