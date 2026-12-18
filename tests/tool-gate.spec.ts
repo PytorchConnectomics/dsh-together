@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_GATED_TOOL_PREFIXES, MAX_ACTION_TEXT, READ_TOOLS, actionText, gatedTool, isEffectfulTool, requestReview, requiresHostToolReview,
+  DEFAULT_GATED_TOOL_PREFIXES, MAX_ACTION_TEXT, READ_TOOLS, actionText, gatedTool, isEffectfulTool, isInheritedDefinition, requestReview, requiresHostToolReview,
 } from '../src/tool-gate.ts'
 
 describe('tool gate', () => {
@@ -36,6 +36,18 @@ describe('tool gate', () => {
       expect(requiresHostToolReview(name, false), name).toBe(true)
     }
     expect(requiresHostToolReview('run_code', false)).toBe(false)
+  })
+
+  it('recognizes only a definition an inherited scope offers', () => {
+    const host = { name: 'read' }
+    const shadow = { name: 'read' }
+    // The host's own definition reached through the global view or an ancestor scope.
+    expect(isInheritedDefinition(host, [undefined, host])).toBe(true)
+    // A same-name replacement the agent's own scope registered.
+    expect(isInheritedDefinition(shadow, [undefined, host])).toBe(false)
+    // Nothing resolved, or nothing outside the agent's own layer.
+    expect(isInheritedDefinition(undefined, [undefined])).toBe(false)
+    expect(isInheritedDefinition(host, [])).toBe(false)
   })
 
   it('names the tool in the ask the approval chain shows', () => {

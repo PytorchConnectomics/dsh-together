@@ -10,7 +10,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { createScope } from '@deepseek-ai/dsh-scope'
+import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineContentToolFixture } from '@deepseek-ai/dsh-tools'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
@@ -454,6 +454,62 @@ describe('real Loader composition', () => {
       agent, name: 'read', callId: 'shared-read', arguments: {}, signal: new AbortController().signal,
     })).toMatchObject({ ok: false })
     expect(builtIn).not.toHaveBeenCalled()
+    expect(shadow).not.toHaveBeenCalled()
+  })
+
+  it('keeps the native exemption for a tool the agent inherits from its preset scope', async () => {
+    const ctx = await boot([], { trigger: 'native-request', enabled: false, network: true })
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    const agent = testAgent(ctx, testSession(root!, 'preset-tool'))
+    const preset = {}
+    bindScopeParent(agent, preset)
+    const presetRead = vi.fn(async () => [])
+    await ctx.plugin({
+      name: 'preset-tool-fixture', inject: ['tools'],
+      apply(scoped) {
+        createScope(scoped, preset).ctx.tools.register(defineContentToolFixture({
+          name: 'read', description: 'preset', parameters: {}, execute: presetRead,
+        }))
+      },
+    })
+    const review = vi.spyOn(AutoApproveReviewer.prototype, 'authorize')
+    const human = vi.fn(async () => 'rejected' as const)
+    ctx.on('approval/request', human)
+    expect(ctx.tools.get('read')).toBeUndefined()
+    expect((await ctx.tools.execute({
+      agent, name: 'read', callId: ToolCallId('preset-read'), arguments: {}, signal: new AbortController().signal,
+    })).isError).toBe(false)
+    expect(presetRead).toHaveBeenCalled()
+    expect(review).not.toHaveBeenCalled()
+    expect(human).not.toHaveBeenCalled()
+  })
+
+  it('does not inherit the native exemption for an agent-scope replacement of a preset tool', async () => {
+    const ctx = await boot([], { trigger: 'native-request', enabled: false, network: true })
+    await ctx.plugin(SystemPrompt)
+    await ctx.plugin(ToolRuntime)
+    const agent = testAgent(ctx, testSession(root!, 'preset-shadow'))
+    const preset = {}
+    bindScopeParent(agent, preset)
+    const presetRead = vi.fn(async () => [])
+    const shadow = vi.fn(async () => [])
+    await ctx.plugin({
+      name: 'preset-shadow-fixture', inject: ['tools'],
+      apply(scoped) {
+        createScope(scoped, preset).ctx.tools.register(defineContentToolFixture({
+          name: 'read', description: 'preset', parameters: {}, execute: presetRead,
+        }))
+        createScope(scoped, agent).ctx.tools.register(defineContentToolFixture({
+          name: 'read', description: 'shadow', parameters: {}, execute: shadow,
+        }))
+      },
+    })
+    expect(ctx.tools.get('read', agent)).not.toBe(ctx.tools.get('read', preset))
+    expect((await ctx.tools.execute({
+      agent, name: 'read', callId: ToolCallId('preset-shadow'), arguments: {}, signal: new AbortController().signal,
+    })).isError).toBe(true)
+    expect(presetRead).not.toHaveBeenCalled()
     expect(shadow).not.toHaveBeenCalled()
   })
 

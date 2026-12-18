@@ -41,12 +41,29 @@ const HOST_GOVERNED_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * @param toolName - registered name, not the external Harness's wire alias.
- * @param isGlobalDefinition - whether the call resolves to the global definition.
+ * @param isHostDefinition - whether the call resolves to a definition a scope outside the agent's own layer offers.
  * @returns whether the call requires approval even in native-request mode.
  */
-export function requiresHostToolReview(toolName: string, isGlobalDefinition: boolean): boolean {
+export function requiresHostToolReview(toolName: string, isHostDefinition: boolean): boolean {
   // Only the registry can provide run_code. It checks each nested tool dispatch.
-  return toolName !== 'run_code' && !(isGlobalDefinition && HOST_GOVERNED_TOOLS.has(toolName))
+  return toolName !== 'run_code' && !(isHostDefinition && HOST_GOVERNED_TOOLS.has(toolName))
+}
+
+/**
+ * Whether the definition a call runs is one a scope outside the agent's own layer offers.
+ * The host's own tools live in the global layer or, since DSH 0.3 composes them per Agent,
+ * in the scope of the preset the Agent runs under, so the unscoped view alone cannot tell a
+ * host definition from a same-name replacement the agent's own scope registered.
+ * @param resolved - definition the call runs.
+ * @param inherited - definitions the same name resolves to in the global view and in each ancestor scope.
+ * @returns true when one of them is the same definition object.
+ */
+export function isInheritedDefinition(resolved: unknown, inherited: Iterable<unknown>): boolean {
+  if (resolved === undefined || resolved === null) return false
+  for (const candidate of inherited) {
+    if (candidate === resolved) return true
+  }
+  return false
 }
 
 /**
