@@ -1,0 +1,46 @@
+/** Build and check the Host against one published DSH release, without workspace links. */
+import { execFileSync } from 'node:child_process'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const version = process.argv[2]
+if (!/^0\.[23]\.\d+(?:-(?:rc|alpha)\.\d+)?$/u.test(version ?? '')) {
+  throw new Error('Usage: node scripts/check-native-approvals.mjs <exact DSH version>')
+}
+const root = new URL('../', import.meta.url)
+const manifest = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
+const packages = [
+  'agent', 'brand', 'commands', 'compaction-basic', 'llm', 'scope', 'sdk-protocol', 'session',
+  'session-projection', 'subprocess', 'system-prompt', 'timeout', 'tools', 'typert-protocol', 'user-approval',
+  ...version.startsWith('0.2.') ? ['tool-executor-native'] : ['session-data', 'session-store'],
+]
+const dependencies = Object.fromEntries(packages.map(name => [`@deepseek-ai/dsh-${name}`, version]))
+for (const name of ['@modelcontextprotocol/sdk', 'vscode-jsonrpc', 'zod', 'undici']) {
+  if (manifest.dependencies[name]) dependencies[name] = manifest.dependencies[name]
+}
+dependencies.esbuild = manifest.devDependencies.esbuild
+const cwd = await mkdtemp(join(tmpdir(), 'together-dsh-'))
+try {
+  await writeFile(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies }))
+  execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=2'], {
+    cwd, stdio: 'inherit', timeout: 240_000, shell: process.platform === 'win32',
+  })
+  const { build, stop } = await import(pathToFileURL(join(cwd, 'node_modules/esbuild/lib/main.js')).href)
+  try {
+    await build({
+      entryPoints: [fileURLToPath(new URL('src/index.ts', root))], outfile: join(cwd, 'together.mjs'),
+      platform: 'node', format: 'esm', target: 'node22', packages: 'external', bundle: true,
+      tsconfigRaw: { compilerOptions: { target: 'ES2022' } },
+      define: { __TOGETHER_VERSION__: JSON.stringify(manifest.version) },
+    })
+  } finally {
+    // The esbuild service holds its executable open on Windows until it stops.
+    await stop()
+  }
+  await copyFile(new URL('tests/conditional-tools/published-approvals.mjs', root), join(cwd, 'check.mjs'))
+  execFileSync(process.execPath, ['check.mjs', version], { cwd, stdio: 'inherit', timeout: 90_000 })
+} finally {
+  await rm(cwd, { recursive: true, force: true, maxRetries: 3 })
+}

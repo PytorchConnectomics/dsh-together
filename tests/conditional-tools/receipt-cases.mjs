@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixture, receipts, sourcePaths, repositoryRoot } from './runtime-fixture.mjs'
-import { connect, waitRequest } from './mcp-cases.mjs'
+import { readyClient, waitRequest } from './mcp-cases.mjs'
 
 export function registerReceiptCases(test) {
   test('production root/member admission callsites resolve their different native selections once; external effort never fills gaps', async t => {
@@ -51,7 +51,7 @@ export function registerReceiptCases(test) {
       }
       const returned = []
       for (const [i, turn] of turns.entries()) {
-        const client = connect(['--handoff', turn.directory, '--session', owners[i].id]); t.after(() => client.close())
+        const client = await readyClient(t, ['--handoff', turn.directory, '--session', owners[i].id])
         const args = { request: owners[i].id }
         const pending = client.rpc('tools/call', { name: 'dsh_tool_other', arguments: args })
         const envelope = await waitRequest(turn.directory)

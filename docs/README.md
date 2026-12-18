@@ -249,6 +249,8 @@ Every gated action — whether a native permission prompt from an external harne
 
 > **Trigger scope**: In **Settings → Permissions & Approvals**, **Native requests only** (default for new installs) reviews permission prompts raised by external harnesses plus gated cross-boundary calls (`mcp__` prefixes and `web_fetch` / `web_search` when `network: false`). Switching to **Proactive review** (`reviewNativeTools: true`) also screens effectful native DSH tools such as `bash` and `write`.
 
+In **Native requests only** mode, built-in tools such as `read`, `glob`, `skill` and `bash` follow DSH policy whether the host registers them globally or through an agent preset. An agent that replaces `read` with its own tool does not inherit that exemption. Together reviews the replacement as an unclassified tool.
+
 The **Review model** selectors refresh when DSH applies a provider or model catalog change. A refresh keeps the selected model and unsaved rules; the list does not wait for the catalog cache to expire.
 
 ### 5.3 Fault Tolerance, Audit Log & Custom Profile Wiring

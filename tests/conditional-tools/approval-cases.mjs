@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { fixture } from './runtime-fixture.mjs'
 import { nativeModule } from './native-sdk.mjs'
-import { connect, waitRequest } from './mcp-cases.mjs'
+import { readyClient, waitRequest } from './mcp-cases.mjs'
 import { AutoApproveReviewer, AutoApproveSettingsStore } from '../../src/auto-approve.ts'
 
 const { ApprovalService } = await nativeModule('@deepseek-ai/dsh-user-approval')
@@ -68,7 +68,7 @@ export function registerApprovalCases(test) {
         }
         return outcome
       })
-      const client = connect(['--handoff', turn.directory, '--session', id]); t.after(() => client.close())
+      const client = await readyClient(t, ['--handoff', turn.directory, '--session', id])
       const response = client.rpc('tools/call', { name: 'dsh_tool_team_task_list', arguments: action })
         .then(value => ({ value }), error => ({ error }))
       const request = await waitRequest(turn.directory)

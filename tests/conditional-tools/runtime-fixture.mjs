@@ -1,6 +1,6 @@
 /** Bounded production-method integration with current public native Tools.
  * Agent/session events, settings, systemPrompt and owned special handlers are fixtures.
- * The actual receipt writer/reader, catalog, lease and five Runtime methods are unmodified.
+ * The actual receipt writer/reader, catalog, lease and selected Runtime methods are unmodified.
  */
 import ts from 'typescript'
 import assert from 'node:assert/strict'
@@ -14,6 +14,7 @@ import { Context, ToolsService, NativeToolExecutor } from './native-sdk.mjs'
 import * as catalog from '../../src/shared-tool-catalog.ts'
 import { SharedToolLease, publishTurnManifest } from '../../src/shared-tool-turn.ts'
 import * as receipts from '../../src/shared-tool-results.ts'
+import { SIDE_TOOL, sideToolEnabled } from '../../src/side-chat.ts'
 import { sharedToolTitle } from '../../src/tool-titles.ts'
 import { TEAM_TASK_TOOLS } from '../../src/team-settings.ts'
 import { DEFAULT_AGENT_TEAM_MODE } from '../../src/remote-bridge.ts'
@@ -32,7 +33,7 @@ export const source = ts.createSourceFile(sourcePaths[0], readFileSync(sourcePat
 assert.equal(source.parseDiagnostics.length, 0)
 const runtime = source.statements.find(n => ts.isClassDeclaration(n) && n.members.some(m => m.name?.getText(source) === 'prepareSharedToolTurn'))
 export const methodText = name => runtime.members.find(m => m.name?.getText(source) === name).getText(source)
-const methods = ['prepareSharedToolTurn', 'closeSharedToolTurn', 'writeSharedToolsManifest', 'drainToolRequests', 'executeSharedToolRequest']
+const methods = ['alwaysSharedTools', 'isAlwaysSharedTool', 'prepareSharedToolTurn', 'closeSharedToolTurn', 'writeSharedToolsManifest', 'drainToolRequests', 'executeSharedToolRequest']
 // Execute the exact production root/member admission call expressions, not a reconstructed selection.
 function entry(name, parameters) {
   const method = runtime.members.find(m => m.name?.getText(source) === name)
@@ -60,7 +61,7 @@ export function fixture({ readFile = files.readFile } = {}) {
   const bindings = { ...files, readFile, join, AsyncLocalStorage, SharedToolLease, publishTurnManifest, ...catalog, ...receipts,
     DEFAULT_AGENT_TEAM_MODE, readRemoteBridgeSettings: () => settings,
     sharedMemberTools: () => [], TEAM_TASK_TOOLS, TEMPLATE_TOOLS: ['get_team_member_template', 'manage_team_member_template'],
-    sharedToolTitle, SESSION_QUERY_TOOL: 'dsh_session_query', GOAL_UPDATE_TOOL: 'dsh_goal_update', SKILL_READ_TOOL: 'dsh_skill_read',
+    SIDE_TOOL, sideToolEnabled, sharedToolTitle, SESSION_QUERY_TOOL: 'dsh_session_query', GOAL_UPDATE_TOOL: 'dsh_goal_update', SKILL_READ_TOOL: 'dsh_skill_read',
     recordOpenFile: (...args) => { special.push(['open', ...args]) },
     executeGoalUpdate: async () => { special.push('goal'); throw new Error('unexpected owned handler') },
     readDshSkill: async () => { special.push('skill'); throw new Error('unexpected owned handler') },

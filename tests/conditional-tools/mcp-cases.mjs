@@ -50,6 +50,13 @@ export function connect(args, { graceMs = 2000, killMs = 2000 } = {}) {
       })()
     } }
 }
+// Start the request-file deadline only once the child is accepting JSON-RPC.
+export async function readyClient(t, args, options) {
+  const client = connect(args, options)
+  t.after(() => client.close())
+  assert.equal((await client.rpc('initialize')).result.serverInfo.name, 'dsh-together')
+  return client
+}
 export async function waitRequest(directory) {
   const path = join(directory, 'dsh-tool-requests')
   for (let i = 0; i < 60; i++) {
@@ -66,8 +73,7 @@ export function registerMcpCases(test) {
 test('closing with a pending MCP request awaits child close and settles pending RPC before fixture cleanup', async t => {
   const f = fixture(); t.after(() => f.dispose())
   const a = await f.harness.prepareSharedToolTurn(f.agent('a'), f.directory('a'), f.signal, f.selection)
-  const client = connect(['--handoff', a.directory, '--session', 'a'], { graceMs: 1, killMs: 1000 })
-  t.after(() => client.close())
+  const client = await readyClient(t, ['--handoff', a.directory, '--session', 'a'], { graceMs: 1, killMs: 1000 })
   let observedClose = false
   client.child.once('close', () => { observedClose = true })
   const response = client.rpc('tools/call', { name: 'dsh_tool_team_task_list', arguments: {} })
@@ -124,7 +130,7 @@ test('static non-team call fixes directory/session/turn once and does not switch
   const b = await f.harness.prepareSharedToolTurn(f.agent('b'), f.directory('b'), f.signal, f.selection)
   const pointer = join(f.temporary, 'active-session.json')
   writeFileSync(pointer, JSON.stringify({ handoffDir: a.directory, sessionId: 'a' }))
-  const client = connect(['--sessions-root', f.temporary]); t.after(() => client.close())
+  const client = await readyClient(t, ['--sessions-root', f.temporary])
   const pending = client.rpc('tools/call', { name: 'dsh_skill_read', arguments: { name: 'probe' } })
   const request = await waitRequest(a.directory)
   assert.equal(request.data.sessionId, 'a'); assert.equal(request.data.turnId, a.lease.turnId)
@@ -148,7 +154,7 @@ test('actual static MCP envelope cannot admit non-Team when tools while uncondit
   probe('present', async () => { unconditional++; return {} })
   const a = await f.harness.prepareSharedToolTurn(f.agent('a'), f.directory('a'), f.signal, f.selection)
   writeFileSync(join(f.temporary, 'active-session.json'), JSON.stringify({ handoffDir: a.directory, sessionId: 'a' }))
-  const client = connect(['--sessions-root', f.temporary]); t.after(() => client.close())
+  const client = await readyClient(t, ['--sessions-root', f.temporary])
   for (const name of ['other', 'present']) {
     const pending = client.rpc('tools/call', { name: 'dsh_tool_' + name, arguments: {} })
     const request = await waitRequest(a.directory)
