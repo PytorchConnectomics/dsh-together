@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const version = process.argv[2]
@@ -22,11 +22,14 @@ for (const name of ['@modelcontextprotocol/sdk', 'vscode-jsonrpc', 'zod', 'undic
 }
 dependencies.esbuild = manifest.devDependencies.esbuild
 const cwd = await mkdtemp(join(tmpdir(), 'together-dsh-'))
+let failure
 try {
   await writeFile(join(cwd, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies }))
-  execFileSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=2'], {
-    cwd, stdio: 'inherit', timeout: 240_000, shell: process.platform === 'win32',
-  })
+  // Timing out npm.cmd kills only its shell, leaving npm holding the temporary directory open.
+  const args = ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--fetch-retries=2']
+  const windows = process.platform === 'win32'
+  if (windows) args.unshift(join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'))
+  execFileSync(windows ? process.execPath : 'npm', args, { cwd, stdio: 'inherit', timeout: 420_000 })
   const { build, stop } = await import(pathToFileURL(join(cwd, 'node_modules/esbuild/lib/main.js')).href)
   try {
     await build({
@@ -41,6 +44,14 @@ try {
   }
   await copyFile(new URL('tests/conditional-tools/published-approvals.mjs', root), join(cwd, 'check.mjs'))
   execFileSync(process.execPath, ['check.mjs', version], { cwd, stdio: 'inherit', timeout: 90_000 })
+} catch (error) {
+  failure = error
+  throw error
 } finally {
-  await rm(cwd, { recursive: true, force: true, maxRetries: 3 })
+  try {
+    await rm(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch (error) {
+    if (failure) throw new AggregateError([failure, error], 'Approval check and cleanup failed')
+    throw error
+  }
 }
