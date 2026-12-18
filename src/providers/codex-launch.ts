@@ -69,6 +69,34 @@ async function executable(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * Kimi needs Git Bash for ACP on Windows. A running Desktop may predate a Git installation.
+ * @param env - Profile overrides; an explicit PATH disables discovery.
+ * @param host - Platform and inherited environment.
+ * @param canExecute - Local executable check.
+ * @param persistedPath - Current machine and user PATH entries.
+ * @returns Child overrides with only a verified Git directory added, never the full persisted PATH.
+ */
+export async function kimiLaunchEnv(
+  env: Readonly<Record<string, string>>,
+  host: Pick<NodeJS.Process, 'platform' | 'env'> = process,
+  canExecute: (path: string) => Promise<boolean> = executable,
+  persistedPath: (env: NodeJS.ProcessEnv) => Promise<string> = readWindowsPath,
+): Promise<Readonly<Record<string, string>>> {
+  if (host.platform !== 'win32' || pathEntry(env, true) !== undefined) return env
+  const gitDirectory = async (path: string) => {
+    for (const entry of path.split(';')) {
+      const dir = entry.startsWith('"') && entry.endsWith('"') ? entry.slice(1, -1) : entry
+      if (!/^[a-z]:[\\/]/iu.test(dir) || !/^(cmd|bin)$/iu.test(win32.basename(dir))) continue
+      if (await canExecute(win32.join(dir, 'git.exe')) && await canExecute(win32.join(win32.dirname(dir), 'bin', 'bash.exe'))) return dir
+    }
+  }
+  const inherited = pathEntry(host.env, true) ?? ''
+  if (await gitDirectory(inherited)) return env
+  const dir = await gitDirectory(await persistedPath(host.env))
+  return dir ? { ...env, PATH: inherited ? `${inherited};${dir}` : dir } : env
+}
+
 /** Resolve a shell-free Codex invocation independently of the turn working directory.
  * @param config - Deployment settings resolved by the plugin.
  * @param host - The executing Host's platform and process environment.

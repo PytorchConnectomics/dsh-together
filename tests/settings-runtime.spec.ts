@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExternalHarnessId, HarnessTurnRequest } from '../src/contracts.ts'
 import { HarnessCatalog } from '../src/catalog.ts'
 import { FederatedHarnessCatalogService } from '../src/remote.ts'
+import { AcpProbeError } from '../src/providers/acp-connection.ts'
 import type { HarnessRuntimeDetails } from '../src/contracts.ts'
 import { FederatedHarnessRuntime } from '../src/runtime.ts'
 import { writeRemoteBridgeSettings } from '../src/remote-bridge.ts'
@@ -358,6 +359,34 @@ describe('settings on external turns', () => {
 
 
 describe('Harness runtime settings diagnostics', () => {
+  it('publishes availability only for the current Antigravity CLI and reports the failed ACP stage', async () => {
+    const { ctx } = await mount()
+    const old = Promise.withResolvers<HarnessRuntimeDetails>()
+    const first = 'C:/old/agy.exe'
+    const next = 'D:/new/agy.exe'
+    let path = first
+    const record = vi.fn(async () => {})
+    const off = { profileEnabled: false, enabledAtLoad: false }
+    ctx.federatedHarness.register({
+      info: { id: 'antigravity', name: 'Antigravity', transport: 'managed-cli', capabilities: [], models: [] },
+      runTurn: async request => complete(request),
+      inspectRuntime: async () => path === first ? old.promise : { status: 'verified', executable: path },
+      listModels: async () => { throw new AcpProbeError('acp-session') },
+    })
+    const remote = new FederatedHarnessCatalogService(ctx, ctx.federatedHarness, new HarnessCatalog(), {
+      codex: off, claude: off, zcode: off, copilot: off, opencode: off, cursor: off, grok: off, kimi: off,
+      get antigravity() { return { profileEnabled: true, enabledAtLoad: true, appliedRuntimePath: path } },
+    }, { retryRegistration: vi.fn(), record })
+    const pending = remote.runtimeStatus('antigravity', true)
+    path = next
+    const current = remote.runtimeStatus('antigravity', true)
+    old.resolve({ status: 'unavailable', executable: first })
+    await expect(current).resolves.toMatchObject({ appliedRuntimePath: next, runtime: { status: 'verified', executable: next } })
+    await pending
+    expect(record.mock.calls).toEqual([['antigravity', true]])
+    await expect(remote.models('antigravity', true)).resolves.toMatchObject({ ok: false, errorCode: 'acp-session' })
+  })
+
   it('keeps ACP profile catalogs labeled on refresh, even when no models are configured', async () => {
     const { ctx } = await mount()
     const on = { profileEnabled: true, enabledAtLoad: true }

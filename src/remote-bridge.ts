@@ -66,7 +66,7 @@ export interface SeededSelection {
 export interface RemoteBridgeSettings extends SystemPromptSettings, SelectionAvailability {
   /** Presentation preferences shared by all Harnesses. */
   readonly appearance?: AppearanceSettings
-  /** Local executable overrides loaded at Host startup. */
+  /** New connections use these local paths unless the Host profile pins the runtime. */
   readonly runtimePaths?: RuntimePaths
   /** Claude Code executable selected for new SDK connections. */
   readonly claudeRuntime?: ClaudeRuntime
@@ -150,7 +150,7 @@ export function readSavedClaudeRuntime(): ClaudeRuntime {
   return value === undefined ? { source: 'sdk' } : claudeRuntimeSchema.parse(value)
 }
 
-/** Read only path overrides for boot, without decoding unrelated settings. */
+/** Read only path overrides without decoding unrelated settings. */
 export function readSavedRuntimePaths(path: string = remoteBridgeSettingsPath()): RuntimePaths {
   let raw: Record<string, unknown>
   try {

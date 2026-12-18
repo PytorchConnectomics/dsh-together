@@ -12,6 +12,7 @@ import { BRIDGE_SETTINGS_ROUTE, DESKTOP_RUNTIME_PATH_HEADER, isDesktopRuntimeEdi
 import type { RemoteBridgeSettings } from '../remote-bridge.ts'
 import { mergeDshPromptSelectionsPatch, type DshPromptSelectionsPatch, type PromptAppend } from '../system-prompts.ts'
 import { TEXT_SAVE_DELAY_MS, useQueuedWrite } from './useQueuedWrite.ts'
+import { RUNTIME_PATH_CHANGED } from './model-catalog-events.ts'
 
 /** One field-level patch as the panels post it. */
 export type SettingsPatch = Omit<Partial<RemoteBridgeSettings>, 'dshPromptSections'> & {
@@ -127,6 +128,11 @@ export function useHarnessSettings(): HarnessSettingsModel {
     }
     try {
       const { teamRevision: confirmed, team, ...rest } = await writeSettings(patch, controller.signal, teamRevision.current)
+      if (!controller.signal.aborted && (patch.runtimePaths || patch.claudeRuntime)) {
+        const changed = Object.keys(patch.runtimePaths ?? {})
+        if (patch.claudeRuntime) changed.push('claude')
+        for (const id of changed) window.dispatchEvent(new CustomEvent(RUNTIME_PATH_CHANGED, { detail: id }))
+      }
       if (patch.team === undefined) return rest
       teamRevision.current = confirmed
       return { ...rest, ...(team === undefined ? {} : { team }) }

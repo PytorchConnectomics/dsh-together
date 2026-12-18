@@ -376,7 +376,66 @@ describe('managed ACP provider', () => {
     expect(f.spawnReport).not.toHaveBeenCalled()
   })
 
-  it('collects the Antigravity built-in usage report from an isolated child without an agent prompt', async () => {
+  it('never runs the Antigravity desktop app for a version, a catalog or a turn', async () => {
+    binaryPath = join(root, 'Antigravity.EXE')
+    await writeFile(binaryPath, '', { mode: 0o700 })
+    const f = fixture(() => {}, ANTIGRAVITY_ACP)
+    Object.assign(f.child, { done: Promise.resolve({ exitCode: 0, signal: null }),
+      collected: { stdout: { readFrom: () => ({ text: 'v24.22.0\n', nextOffset: 9, lossy: false }) } } })
+    await expect(f.provider.inspectRuntime(true)).resolves.toMatchObject({ status: 'unavailable', executable: binaryPath })
+    await expect(f.provider.listModels()).rejects.toThrow('agy.exe')
+    await expect(f.provider.runTurn(f.request)).rejects.toThrow('agy.exe')
+    expect(f.spawn).not.toHaveBeenCalled()
+    expect(f.spawnReport).not.toHaveBeenCalled()
+    await f.provider.dispose()
+  })
+
+  it.each([COPILOT_ACP, KIMI_ACP, ANTIGRAVITY_ACP, GROK_ACP, CURSOR_ACP, OPENCODE_ACP])('reports a $name launch error when the executable was removed or cannot start', async product => {
+    const f = fixture(() => {}, product)
+    f.spawn.mockImplementationOnce(() => { throw new Error('private launch diagnostic') })
+    await expect(f.provider.listModels()).rejects.toMatchObject({ errorCode: 'acp-launch' })
+    await rm(binaryPath)
+    await expect(f.provider.listModels()).rejects.toMatchObject({ errorCode: 'acp-launch' })
+    expect(f.spawn).toHaveBeenCalledOnce()
+    await f.provider.dispose()
+  })
+
+  it.each([COPILOT_ACP, KIMI_ACP, ANTIGRAVITY_ACP, GROK_ACP, CURSOR_ACP, OPENCODE_ACP])(
+    'does not verify $name from a version string and reports an incompatible ACP handshake', async product => {
+      const version = fixture(() => {}, product)
+      Object.assign(version.child, { done: Promise.resolve({ exitCode: 0, signal: null }),
+        collected: { stdout: { readFrom: () => ({ text: 'v24.22.0\n', nextOffset: 9, lossy: false }) } } })
+      await expect(version.provider.inspectRuntime(true)).resolves.toMatchObject({ status: 'resolved', version: '24.22.0' })
+      await version.provider.dispose()
+      const f = fixture((frame, send) => send({ id: frame.id!, result: { protocolVersion: 42 } }), product)
+      await expect(f.provider.listModels()).rejects.toMatchObject({ errorCode: 'acp-initialize' })
+      expect(f.sent.map(frame => frame.method)).toEqual(['initialize'])
+      await f.provider.dispose()
+    },
+  )
+
+  it('distinguishes Cursor directory errors from an initialization failure', async () => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      else send({ id: frame.id!, error: { code: -32603, message: 'private diagnostic' } })
+    }, CURSOR_ACP)
+    await expect(f.provider.listModels()).rejects.toMatchObject({ errorCode: 'acp-models', message: expect.not.stringContaining('private') })
+    await f.provider.dispose()
+  })
+
+  it.each([['initialize', 'acp-initialize'], ['session/new', 'acp-session']] as const)(
+    'identifies Antigravity %s failures without exposing the native diagnostic', async (method, errorCode) => {
+      const f = fixture((frame, send) => {
+        if (frame.method === method) send({ id: frame.id!, error: { code: -32601, message: 'private details' } })
+        else if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      }, ANTIGRAVITY_ACP)
+      await expect(f.provider.listModels()).rejects.toMatchObject({ errorCode, message: expect.not.stringContaining('private details') })
+      expect(f.child.waitForExit).toHaveBeenCalledOnce()
+      await f.provider.dispose()
+    },
+  )
+
+  it('keeps the isolated Antigravity usage report when ACP returns no models, without sending a prompt', async () => {
     const quotaChild: SubprocessHandle = {
       stdin: undefined, stdout: undefined, stderr: undefined, control: undefined,
       collected: { stdout: { readFrom: () => ({ text: 'Gemini Models\tWeekly Limit Remaining\t27%\t2026-12-05T04:56:18Z', nextOffset: 75, lossy: false }) } },
@@ -388,7 +447,7 @@ describe('managed ACP provider', () => {
     }, ANTIGRAVITY_ACP, {}, quotaChild)
     await expect(f.provider.readQuota()).resolves.toEqual({ status: 'not-loaded' })
     expect(f.spawnReport).not.toHaveBeenCalled()
-    await f.provider.listModels()
+    await expect(f.provider.listModels()).rejects.toMatchObject({ errorCode: 'acp-models' })
     await expect(f.provider.readQuota()).resolves.toMatchObject({ status: 'ready', windows: [{ label: 'Gemini Models', usedPercent: 73, minutes: 10_080 }] })
     expect(f.spawnReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ argv: [binaryPath, '--settings', '{"disableSlashCommands":false}', '--print', '/usage'] }))
     expect(f.sent.map(frame => frame.method)).toEqual(['initialize', 'session/new'])
@@ -560,7 +619,7 @@ describe('managed ACP provider', () => {
     })
     const pending = f.provider.listModels()
     spy.mockRestore()
-    await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' })
+    await expect(pending).rejects.toMatchObject({ name: 'TimeoutError', errorCode: 'acp-initialize' })
     expect(f.child.terminate).toHaveBeenCalledOnce()
     await expect(readdir(f.spawn.mock.calls[0]![0].cwd)).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -614,6 +673,7 @@ describe('managed ACP provider', () => {
     [COPILOT_ACP, 'GitHub Copilot CLI 1.0.117.\nRun \'copilot update\' to install the latest version.', 0, '1.0.117'],
     [OPENCODE_ACP, 'opencode v2.4.1\n', 0, '2.4.1'],
     [KIMI_ACP, '2.10.1\n', 0, '2.10.1'],
+    [CURSOR_ACP, '2026.12.15-99da7c2\n', 0, '2026.12.15-99da7c2'],
     [ANTIGRAVITY_ACP, '1.5.20\n', 0, '1.5.20'],
     [COPILOT_ACP, 'GitHub Copilot CLI 1.0.117.', 1, undefined],
     [OPENCODE_ACP, 'not a version', 0, undefined],
@@ -624,7 +684,7 @@ describe('managed ACP provider', () => {
       collected: { stdout: { readFrom: () => ({ text, nextOffset: text.length, lossy: false }) } },
     })
     await expect(f.provider.inspectRuntime(true)).resolves.toEqual({ executable: binaryPath, source: 'explicit',
-      ...(version === undefined ? { status: 'probe-failed' } : { status: 'verified', version }),
+      ...(version === undefined ? { status: 'probe-failed' } : { status: 'resolved', version }),
     })
     expect(f.spawn).toHaveBeenCalledWith(expect.objectContaining({ argv: [binaryPath, '--version'] }))
     expect(f.sent).toEqual([])

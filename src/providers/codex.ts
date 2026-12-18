@@ -308,13 +308,18 @@ export class CodexManagedProvider implements HarnessProvider {
     private readonly ctx: Context,
     private readonly config: CodexProviderConfig,
     private readonly managedPath?: () => Promise<string | undefined>,
+    private readonly savedPath?: () => string | undefined,
   ) {
     this.info = codexProviderInfo(config.models, config.model)
   }
 
-  private async resolveLaunch(): Promise<CodexLaunch> {
-    const binaryPath = this.config.binaryPath === undefined
-      ? await this.managedPath?.() : undefined
+  private configuredPath(): string | undefined {
+    return this.config.binaryPath ?? this.savedPath?.()
+  }
+
+  private async resolveLaunch(pin: string | undefined): Promise<CodexLaunch> {
+    if (pin !== undefined) return resolveCodexLaunch({ ...this.config, binaryPath: pin })
+    const binaryPath = await this.managedPath?.()
     if (binaryPath === undefined) return resolveCodexLaunch(this.config)
     const launch = await resolveCodexLaunch({ ...this.config, launchMode: 'system', binaryPath })
     return { ...launch, source: 'managed' }
@@ -326,15 +331,16 @@ export class CodexManagedProvider implements HarnessProvider {
    */
   async inspectRuntime(probe: boolean): Promise<HarnessRuntimeDetails> {
     let launch: CodexLaunch
+    const pin = this.configuredPath()
     try {
-      launch = await this.resolveLaunch()
+      launch = await this.resolveLaunch(pin)
     } catch (error) {
       // Do not forward filesystem errors or environment data to the settings client.
       this.ctx.logger.debug('Codex launch resolution failed: %s', error)
       if (error instanceof WindowsCliWrapper) return { status: 'unavailable', windowsWrapper: true }
-      return this.config.binaryPath === undefined
+      return pin === undefined
         ? { status: 'unavailable' }
-        : { status: 'unavailable', source: 'explicit', executable: this.config.binaryPath }
+        : { status: 'unavailable', source: 'explicit', executable: pin }
     }
     const { source, executable } = launch
     if (!probe) return { status: 'resolved', source, executable }
@@ -351,7 +357,7 @@ export class CodexManagedProvider implements HarnessProvider {
    * @returns The version reported by the selected CLI without starting the app-server.
    */
   async probeVersion(): Promise<{ readonly source: CodexLaunch['source']; readonly executable: string; readonly version: string }> {
-    const launch = await this.resolveLaunch()
+    const launch = await this.resolveLaunch(this.configuredPath())
     return { source: launch.source, executable: launch.executable, version: await this.readVersion(launch) }
   }
 
@@ -388,7 +394,7 @@ export class CodexManagedProvider implements HarnessProvider {
   }
 
   private async resolveAppServerLaunch(signal?: AbortSignal): Promise<CodexAppServerLaunch> {
-    const launch = await this.resolveLaunch()
+    const launch = await this.resolveLaunch(this.configuredPath())
     const clientVersion = launch.source === 'bundled' ? launch.version : await this.readVersion(launch, signal)
     return { ...launch, clientVersion }
   }

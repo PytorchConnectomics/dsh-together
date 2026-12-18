@@ -6,7 +6,7 @@ import { act, createElement } from 'react'
 import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AUTO_APPROVE_SETTINGS_ROUTE, BRIDGE_SETTINGS_ROUTE, PROMPT_SECTIONS_CATALOG_ROUTE, SHARED_TOOLS_CATALOG_ROUTE } from '../src/invocations.ts'
 import { DEFAULT_SYSTEM_PROMPT } from '../src/system-prompts.ts'
 import type { RemoteBridgeSettings } from '../src/remote-bridge.ts'
@@ -17,9 +17,9 @@ import type { HarnessModelLoader, HarnessRuntimeLoader } from '../src/client/Har
 import type { FederatedModelsResult, FederatedRuntimeStatus, ModelCatalogRefresh } from '../src/invocations.ts'
 import type { ExternalHarnessId } from '../src/contracts.ts'
 import type { DshModelCatalogLoader } from '../src/client/TeamMembersPanel.tsx'
-import { createNativeCatalogEvents, watchAccountChanges } from '../src/client/model-catalog-events.ts'
+import { createNativeCatalogEvents, watchCatalogChanges } from '../src/client/model-catalog-events.ts'
 import { HARNESS_SETTINGS_CHANGED } from '../src/client/settingsState.ts'
-import { EXTERNAL_HARNESS_IDS, HARNESS_IDS } from '../src/harness-ids.ts'
+import { EXTERNAL_HARNESS_IDS, HARNESS_IDS, isAcpHarness } from '../src/harness-ids.ts'
 import { mergeAppearance } from '../src/appearance.ts'
 import { mergeModelAvailability } from '../src/selection-availability.ts'
 import { zh } from '../src/client/locales.ts'
@@ -139,7 +139,7 @@ describe('Harness settings interactions', () => {
   const patches: Partial<RemoteBridgeSettings>[] = []
   const loadModels = vi.fn<HarnessModelLoader>(async (harness: string) => failModels
     ? { ok: false, error: 'offline catalog failure' }
-    : { ok: true, models: [{ id: `${harness}-native-model`, name: `${harness} native model`,
+    : { ok: true, source: 'native', models: [{ id: `${harness}-native-model`, name: `${harness} native model`,
       reasoningEfforts: [{ id: 'budget-1', name: '小预算' }, { id: 'budget-8', name: '大预算' }], defaultReasoningEffort: 'budget-1' },
     { id: `${harness}-no-reasoning`, name: '无可选推理档位' }] })
   const readQuota = vi.fn<HarnessQuotaLoader>(async () => ({ status: 'unsupported' }))
@@ -745,7 +745,7 @@ describe('Harness settings interactions', () => {
   it('drops old profile rows without probing on an uncertain switch and unsubscribes on disposal', async () => {
     const events = createNativeCatalogEvents()
     const refresh = vi.fn()
-    const dispose = watchAccountChanges(window, (harness, verified) => {
+    const dispose = watchCatalogChanges(window, (harness, verified) => {
       events.publish({ harness, result: null })
       if (verified) refresh(harness)
     })
@@ -1672,13 +1672,14 @@ describe('Harness settings interactions', () => {
     expect(container.textContent).toContain(zh['manage.cliCheck'])
     await choose('custom')
     expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'managed' } })
+    expect(find<HTMLButtonElement>(`button[aria-label="${zh['harness.claude']} ${zh['manage.check']}"]`).disabled).toBe(true)
     const path = '/local/My Tools/claude'
     await fill(find<HTMLInputElement>(`input[aria-label="${zh['manage.claudePath']}"]`), path)
     await click([...container.querySelectorAll('button')].find(button => button.textContent === zh['manage.runtimePathSave'])!)
     expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'custom', path } })
     await choose('sdk')
     expect(patches.at(-1)).toEqual({ claudeRuntime: { source: 'sdk' } })
-    expect(container.textContent).not.toContain(zh['manage.runtimePathRestart'])
+    expect(container.textContent).not.toContain('重启 DSH 后应用此更改')
   })
 
   it('distinguishes unsupported proxy settings from a retryable release lookup failure', async () => {
@@ -1707,12 +1708,16 @@ describe('Harness settings interactions', () => {
     const original = fetch
     const outcome = Promise.withResolvers<Response>()
     const polls: unknown[] = []
+    const installs: unknown[] = []
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url !== CLI_INSTALL_ROUTE) return original(url, init)
       const data = JSON.parse(String(init?.body))
       if (data.action === 'pending') return Response.json(null)
       if (data.action === 'plan') return Response.json({ kind: 'install', url: 'https://example.org/', channel: 'npm', version: '1.2.3', ticket })
-      if (data.action === 'install') return outcome.promise
+      if (data.action === 'install' || data.action === 'result') {
+        installs.push(data)
+        return installs.length < 3 ? Response.json({ status: 'installing' }, { status: 202 }) : outcome.promise
+      }
       polls.push(data)
       return Response.json({ phase: 'downloading', received: 1048576, total: 2097152, mirror: true })
     })
@@ -1724,6 +1729,7 @@ describe('Harness settings interactions', () => {
     try {
       await click(button(zh['manage.cliConfirm']))
       await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+      expect(installs).toEqual(['install', 'result', 'result'].map(action => ({ action, harness: 'codex', ticket })))
       expect(polls).toEqual([{ action: 'progress', harness: 'codex', ticket }])
       expect(container.textContent).toContain('npmmirror · 1.0 / 2.0 MiB · 2.0 MiB/s')
       await act(async () => { outcome.resolve(Response.json({ status: 'timeout' })) })
@@ -1799,6 +1805,30 @@ describe('Harness settings interactions', () => {
     expect(container.textContent).toContain(zh['manage.cliResult.ready'])
   })
 
+  it.each(['win32', 'darwin'])('limits the Kimi Git Bash handshake hint to Windows (%s)', async platform => {
+    policyOverrides.kimi = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true,
+      cliInstallEnabled: true, runtime: { status: 'unavailable' } }
+    const original = fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== CLI_INSTALL_ROUTE) return original(url, init)
+      const { action } = JSON.parse(String(init?.body))
+      if (action === 'pending') return Response.json(null)
+      if (action === 'plan') return Response.json({ kind: 'install', version: '2.10.1', channel: 'Kimi',
+        url: 'https://cdn.kimi.com/', ticket: '2fc31df7-1878-4f96-af04-6821f36ee189' })
+      return Response.json({ status: 'protocol-failed', version: '2.10.1' })
+    })
+    document.documentElement.dataset.platform = platform
+    try {
+      await render()
+      await openHarness('Kimi Code')
+      const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === label)!
+      await click(button(zh['manage.cliPrepare']))
+      await click(button(zh['manage.cliConfirm']))
+      expect(container.textContent).toContain(zh['manage.cliResult.protocol-failed'])
+      expect(container.textContent?.includes(zh['manage.kimiGitHint'])).toBe(platform === 'win32')
+    } finally { delete document.documentElement.dataset.platform }
+  })
+
   it('does not offer CLI installation when an explicit path is saved', async () => {
     policyOverrides.codex = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true, cliInstallEnabled: true }
     settings = { ...settings, runtimePaths: { codex: '/pinned/codex' } }
@@ -1835,6 +1865,255 @@ describe('Harness settings interactions', () => {
     expect([...find<HTMLSelectElement>('#federated-default-codex').options].map(option => option.value)).toContain('codex-native-model')
   })
 
+  const desktop = 'C:\\Apps\\Antigravity\\Antigravity.exe'
+  const agy = 'C:\\CLI Tools\\agy.exe'
+  const agyField = () => find<HTMLInputElement>('input[aria-label="Antigravity 运行组件路径"]')
+  const agyCheck = () => find<HTMLButtonElement>('[aria-label="Antigravity 检测并刷新"]')
+  const agyPolicy = { profileEnabled: true, enabledAtLoad: true, registered: true, runtimePathEditable: true }
+  it.each(['codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'grok', 'kimi'] as const)(
+    'checks the edited %s path and keeps a failed check visible despite cached models and quota reads', async id => {
+      const oldPath = `/old/${id}`
+      const path = `/new CLI/${id}`
+      const events = createNativeCatalogEvents()
+      const invalidate = vi.fn()
+      onTestFinished(watchCatalogChanges(window, invalidate))
+      settings = { ...settings, detectedHarnesses: [id], ...(id === 'claude'
+        ? { claudeRuntime: { source: 'custom', path: oldPath } as const } : { runtimePaths: { [id]: oldPath } }) }
+      policyOverrides[id] = { ...agyPolicy, runtime: { status: 'resolved', executable: oldPath } }
+      await render({ subscribeNativeCatalog: events.subscribe })
+      const name = zh[`harness.${id}`]
+      await openHarness(name)
+      expect(loadModels).toHaveBeenCalledWith(id, false)
+      const label = id === 'claude' ? zh['manage.claudePath'] : `${name} ${zh['manage.runtimePath']}`
+      const field = () => find<HTMLInputElement>(`input[aria-label="${label}"]`)
+      const check = () => find<HTMLButtonElement>(`button[aria-label="${name} ${zh['manage.check']}"]`)
+      await fill(field(), path)
+      loadModels.mockClear()
+      loadRuntime.mockClear()
+      failSave = true
+      await click(check())
+      expect(invalidate).not.toHaveBeenCalled()
+      expect(loadRuntime.mock.calls.some(([, probe]) => probe)).toBe(false)
+      expect(loadModels).not.toHaveBeenCalled()
+      expect(field().value).toBe(path)
+      failSave = false
+      policyOverrides[id] = { ...agyPolicy, runtime: { status: 'resolved', executable: path, version: '2.0.0' } }
+      readQuota.mockImplementation(async key => ({ status: key === id ? 'not-loaded' : 'unsupported' }))
+      loadModels.mockResolvedValueOnce({ ok: false, error: 'offline' })
+      await click(check())
+      expect(invalidate.mock.calls).toEqual([[id, false]])
+      expect(patches.at(-1)).toEqual(id === 'claude' ? { claudeRuntime: { source: 'custom', path } } : { runtimePaths: { [id]: path } })
+      expect(loadRuntime.mock.calls.filter(([, probe]) => probe)).toEqual([[id, true]])
+      expect(loadModels.mock.calls).toEqual([[id, true]])
+      expect(container.textContent).toContain(zh['manage.modelsError'])
+      await act(async () => { events.publish({ harness: id, result: { ok: true, source: 'native',
+        models: [{ id: 'cached', name: 'Saved model' }], needsRefresh: true } }) })
+      expect(container.textContent).toContain(zh['manage.modelsError'])
+      await openGuide()
+      expect(find(`[data-engine="${id}"]`).textContent).toContain(zh['setup.issue'])
+      expect(find(`[data-engine="${id}"]`).textContent).not.toContain(zh['setup.reusable'])
+      await click(find(`[data-engine="${id}"]`))
+      const retry = () => click([...container.querySelectorAll('button')].find(button => button.textContent === zh['manage.check'])!)
+      policyOverrides[id] = { ...agyPolicy, runtime: { status: id === 'zcode' || isAcpHarness(id) ? 'resolved' : 'verified', executable: path, version: '2.0.0' } }
+      loadModels.mockResolvedValueOnce({ ok: true, source: 'profile', models: [{ id: 'fallback', name: 'Fallback' }] })
+      await retry()
+      expect(find(`[data-engine="${id}"]`).textContent).toContain(zh['setup.notVerified'])
+      expect(container.textContent).toContain(zh['setup.listUnverified'])
+      loadModels.mockResolvedValueOnce({ ok: true, source: 'native', needsRefresh: true, models: [{ id: 'cached', name: 'Saved model' }] })
+      await retry()
+      expect(find(`[data-engine="${id}"]`).textContent).toContain(zh['setup.notVerified'])
+      expect(container.textContent).toContain(zh['setup.listUnverified'])
+      await retry()
+      expect(find(`[data-engine="${id}"]`).textContent).toContain(zh[id === 'zcode' ? 'setup.notVerified' : 'setup.reusable'])
+      expect(container.textContent).toContain(zh[id === 'zcode' ? 'setup.zcodeRegistry' : 'setup.listHint'])
+    },
+  )
+
+  const savedDesktop = () => {
+    settings = { ...settings, runtimePaths: { antigravity: desktop } }
+    policyOverrides.antigravity = { ...agyPolicy, appliedRuntimePath: desktop, runtime: { status: 'unavailable', executable: desktop } }
+  }
+
+  it('shows the actual Antigravity desktop pin and checks the edited CLI only after saving it', async () => {
+    savedDesktop()
+    await render()
+    await openGuide()
+    await click(find('[data-engine="antigravity"]'))
+    expect(container.textContent).toContain(desktop)
+    expect(container.textContent).toContain('请选择 Antigravity CLI（agy.exe）')
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['setup.more'])!)
+    expect(agyField().value).toBe(desktop)
+    expect(container.textContent).toContain('请选择 Antigravity CLI（agy.exe）')
+    await fill(agyField(), 'D:/Bad/ANTIGRAVITY.EXE')
+    expect(agyField().getAttribute('aria-invalid')).toBe('true')
+    expect(agyCheck().disabled).toBe(true)
+    expect(patches).toEqual([])
+    await fill(agyField(), ` ${agy} `)
+    expect(patches).toEqual([])
+    loadRuntime.mockImplementationOnce(async () => {
+      expect(settings.runtimePaths?.antigravity).toBe(agy)
+      return { ...agyPolicy, appliedRuntimePath: agy, runtime: { status: 'verified', executable: agy, version: '1.6.0' } }
+    })
+    await click(agyCheck())
+    expect(patches).toEqual([{ runtimePaths: { antigravity: agy } }])
+    expect(loadRuntime.mock.calls.filter(([, probe]) => probe)).toEqual([['antigravity', true]])
+    expect(loadModels.mock.calls).toEqual([['antigravity', true]])
+    expect(container.textContent).toContain('1.6.0')
+    expect(container.textContent).not.toContain(desktop)
+    expect(container.textContent).not.toContain('重启 DSH 后应用此更改')
+    expect(find<HTMLSelectElement>('#federated-default-antigravity').options[1]?.value).toBe('antigravity-native-model')
+  })
+
+  it('does not probe the old Antigravity path after a failed save and rechecks on Save and clearing with Enter', async () => {
+    savedDesktop()
+    await render()
+    await openHarness('Antigravity')
+    await fill(agyField(), agy)
+    failSave = true
+    await click(agyCheck())
+    expect(patches).toEqual([{ runtimePaths: { antigravity: agy } }])
+    expect(loadRuntime.mock.calls.some(([, probe]) => probe)).toBe(false)
+    expect(loadModels).not.toHaveBeenCalled()
+    expect(agyField().value).toBe(agy)
+    expect(agyField().getAttribute('aria-invalid')).toBe('true')
+    failSave = false
+    policyOverrides.antigravity = { ...agyPolicy, appliedRuntimePath: agy, runtime: { status: 'verified', executable: agy } }
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['manage.runtimePathSave'])!)
+    expect(loadModels.mock.calls).toEqual([['antigravity', true]])
+    policyOverrides.antigravity = { ...agyPolicy, cliInstallEnabled: true, runtime: { status: 'verified', executable: 'D:/Auto/agy.exe' } }
+    await change(agyField(), '')
+    await act(async () => { Simulate.keyDown(agyField(), { key: 'Enter' }) })
+    expect(patches.at(-1)).toEqual({ runtimePaths: { antigravity: '' } })
+    expect(loadModels.mock.calls).toEqual([['antigravity', true], ['antigravity', true]])
+    expect(container.textContent).toContain('D:/Auto/agy.exe')
+    expect(container.textContent).not.toContain('重启 DSH 后应用此更改')
+  })
+
+  it.each([['acp-launch', '无法启动 ACP'], ['acp-initialize', 'initialize'], ['acp-session', 'session/new']] as const)(
+    'distinguishes an Antigravity version from a failed %s check in both settings views', async (errorCode, stage) => {
+      settings = { ...settings, detectedHarnesses: ['antigravity'] }
+      policyOverrides.antigravity = { ...agyPolicy, runtime: { status: 'verified', executable: agy, version: '1.6.0' } }
+      await render()
+      await openGuide()
+      await click(find('[data-engine="antigravity"]'))
+      expect(find('[data-engine="antigravity"]').textContent).not.toContain(zh['setup.reusable'])
+      loadModels.mockResolvedValueOnce({ ok: false, errorCode, error: 'private diagnostic' })
+      await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['manage.check'])!)
+      expect(container.textContent).toContain('1.6.0')
+      expect(container.textContent).toContain(stage)
+      expect(container.textContent).not.toContain(zh['setup.detected'])
+      expect(container.textContent).not.toContain('private diagnostic')
+      expect(find('[data-engine="antigravity"]').textContent).toContain(zh['setup.issue'])
+      await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['setup.more'])!)
+      expect(container.textContent).toContain(stage)
+      await click(agyCheck())
+      expect(container.textContent).not.toContain(stage)
+      await openGuide()
+      await click(find('[data-engine="antigravity"]'))
+      expect(find('[data-engine="antigravity"]').textContent).toContain(zh['setup.reusable'])
+      expect(container.textContent).toContain(zh['setup.detected'])
+    },
+  )
+
+  it('uses the Windows Desktop file bridge for an Antigravity CLI draft without running it on selection', async () => {
+    savedDesktop()
+    document.documentElement.dataset.platform = 'win32'
+    const pathFor = vi.fn(() => agy)
+    vi.stubGlobal('__DSH_HOST_PATHS__', { pathFor })
+    try {
+      await render()
+      await openHarness('Antigravity')
+      const picker = find<HTMLInputElement>('input[type=file][accept=".exe"]')
+      const open = vi.spyOn(picker, 'click').mockImplementation(() => {})
+      await click([...container.querySelectorAll('button')].find(b => b.textContent === zh['manage.chooseAgy'])!)
+      expect(open).toHaveBeenCalledOnce()
+      const selected = new File([], 'agy.exe')
+      Object.defineProperty(picker, 'files', { value: [selected] })
+      await act(async () => { picker.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(pathFor).toHaveBeenCalledWith(selected)
+      expect(agyField().value).toBe(agy)
+      expect(patches).toEqual([])
+      expect(loadRuntime.mock.calls.every(([, probe]) => !probe)).toBe(true)
+      policyOverrides.antigravity = { ...agyPolicy, appliedRuntimePath: agy, runtime: { status: 'verified', executable: agy } }
+      await click(agyCheck())
+      expect(patches).toEqual([{ runtimePaths: { antigravity: agy } }])
+      expect(loadModels.mock.calls).toEqual([['antigravity', true]])
+    } finally {
+      delete document.documentElement.dataset.platform
+    }
+  })
+
+  it('directs a profile-pinned desktop executable to the profile, without an editable override', async () => {
+    policyOverrides.antigravity = { ...agyPolicy, runtimePathEditable: false, runtime: { status: 'unavailable', executable: desktop } }
+    await render()
+    await openHarness('Antigravity')
+    expect(container.textContent).toContain(zh['manage.agyProfile'])
+    expect(container.querySelector('input[aria-label="Antigravity 运行组件路径"]')).toBeNull()
+    expect(agyCheck().disabled).toBe(true)
+    expect(loadModels).not.toHaveBeenCalled()
+  })
+
+  it('invalidates the picker only on a confirmed Antigravity save and shows a failed check after the switch', async () => {
+    savedDesktop()
+    const invalidate = vi.fn()
+    const dispose = watchCatalogChanges(window, invalidate)
+    try {
+      await render()
+      await openHarness('Antigravity')
+      await fill(agyField(), agy)
+      failSave = true
+      await click(agyCheck())
+      expect(invalidate).not.toHaveBeenCalled()
+      failSave = false
+      policyOverrides.antigravity = { ...agyPolicy, runtime: { status: 'verified', executable: agy } }
+      loadModels.mockResolvedValueOnce({ ok: false, errorCode: 'acp-session' })
+      await click(agyCheck())
+      expect(invalidate.mock.calls).toEqual([['antigravity', false]])
+      await openGuide()
+      await click(find('[data-engine="antigravity"]'))
+      expect(container.textContent).toContain(zh['manage.acpSessionFailed'])
+    } finally { dispose() }
+  })
+
+  it('does not let quota reads or cached catalogs replace an explicit Antigravity diagnosis', async () => {
+    const events = createNativeCatalogEvents()
+    const cached = { ok: true, source: 'native', models: [{ id: 'cached', name: 'Saved model' }] } as const
+    const publish = () => events.publish({ harness: 'antigravity', result: cached })
+    savedDesktop()
+    readQuota.mockImplementation(async id => ({ status: id === 'antigravity' ? 'not-loaded' : 'unsupported' }))
+    await render({ subscribeNativeCatalog: events.subscribe })
+    await openHarness('Antigravity')
+    await fill(agyField(), agy)
+    policyOverrides.antigravity = { ...agyPolicy, appliedRuntimePath: agy, runtime: { status: 'verified', executable: agy } }
+    loadModels.mockResolvedValueOnce({ ok: false, errorCode: 'acp-initialize' })
+    await click(agyCheck())
+    expect(readQuota).toHaveBeenCalledWith('antigravity')
+    expect(loadModels.mock.calls).toEqual([['antigravity', true]])
+    await act(async () => { publish() })
+    expect(container.textContent).toContain(zh['manage.acpInitializeFailed'])
+    await click(agyCheck())
+    await act(async () => { publish() })
+    await openGuide()
+    expect(find('[data-engine="antigravity"]').textContent).toContain(zh['setup.reusable'])
+    expect(loadModels.mock.calls).toEqual([['antigravity', true], ['antigravity', true]])
+  })
+
+  it('keeps the new Antigravity selection if the previous directory finishes last', async () => {
+    const old = Promise.withResolvers<Awaited<ReturnType<HarnessModelLoader>>>()
+    settings = { ...settings, runtimePaths: { antigravity: 'C:/old/agy.exe' } }
+    policyOverrides.antigravity = { ...agyPolicy, runtime: { status: 'resolved', executable: 'C:/old/agy.exe' } }
+    loadModels.mockImplementationOnce(() => old.promise)
+    await render()
+    await openHarness('Antigravity')
+    await fill(agyField(), agy)
+    policyOverrides.antigravity = { ...agyPolicy, appliedRuntimePath: agy, runtime: { status: 'verified', executable: agy } }
+    await click(agyCheck())
+    expect(loadModels.mock.calls).toEqual([['antigravity', false], ['antigravity', true]])
+    await act(async () => { old.resolve({ ok: true, models: [{ id: 'old', name: 'Stale row' }] }) })
+    expect(container.textContent).not.toContain('Stale row')
+    expect(find<HTMLSelectElement>('#federated-default-antigravity').options[1]?.value).toBe('antigravity-native-model')
+  })
+
   it('writes a manual component path only on Save and clears it to follow discovery', async () => {
     await render()
     await openHarness('Codex')
@@ -1853,7 +2132,8 @@ describe('Harness settings interactions', () => {
     await click(save())
     expect(patches).toEqual([{ runtimePaths: { codex: executable } }])
     expect(field().value).toBe(executable)
-    expect(container.textContent).toContain('重启 DSH 后应用此更改')
+    expect(container.textContent).not.toContain('重启 DSH 后应用此更改')
+    expect(loadModels).toHaveBeenCalledWith('codex', true)
     await fill(field(), '')
     await click(save())
     expect(patches.at(-1)).toEqual({ runtimePaths: { codex: '' } })

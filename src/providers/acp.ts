@@ -12,11 +12,12 @@ import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import type { HarnessModelInfo, HarnessProvider, HarnessProviderInfo, HarnessReasoningEffort, HarnessRuntimeDetails, HarnessSteerMessage, HarnessTurnImage, HarnessTurnRequest, HarnessTurnResult, RemoteMcpInjection } from '../contracts.ts'
 import type { AcpHarnessId } from '../harness-ids.ts'
 import { NativeQuotaCache, grokQuota, type NativeQuota, type QuotaValues, type NativeQuotaSlot } from '../native-quota.ts'
-import { AcpConnection, AcpRequestError, acpObject } from './acp-connection.ts'
+import { isAntigravityDesktop } from '../antigravity-path.ts'
+import { AcpConnection, AcpProbeError, AcpRequestError, acpObject } from './acp-connection.ts'
 import { askAcpForm } from './acp-elicitation.ts'
 import { prepareAcpRules } from './acp-instructions.ts'
 import { openAcpMcpHttp } from './acp-mcp-http.ts'
-import { resolveHostExecutable, WindowsCliWrapper } from './codex-launch.ts'
+import { kimiLaunchEnv, resolveHostExecutable, WindowsCliWrapper } from './codex-launch.ts'
 import { resolveCursorLaunch, type CursorLaunch } from './cursor-launch.ts'
 import { readCursorCliQuota } from './cursor-quota.ts'
 import { kimiCatalog } from './kimi-catalog.ts'
@@ -293,29 +294,40 @@ function cursorCatalog(payload: unknown): readonly HarnessModelInfo[] {
   })
 }
 
+class AntigravityDesktopError extends Error {
+  constructor(readonly executable: string) {
+    super('Select the Antigravity CLI (agy.exe), not the desktop app (Antigravity.exe).')
+  }
+}
+
 /** Managed ACP adapter for ordinary DSH turns. */
 export class AcpManagedProvider implements HarnessProvider {
   readonly info: HarnessProviderInfo
   private readonly active = new Map<string, { child: SubprocessHandle; connection?: AcpConnection }>()
   private disposed = false
   private readonly catalogLifetime = new AbortController()
-  private catalogProbe: Promise<readonly HarnessModelInfo[]> | undefined
+  private readonly catalogProbes = new Map<string | undefined, Promise<readonly HarnessModelInfo[]>>()
   private readonly quota = new NativeQuotaCache()
   private quotaWork: Promise<void> | undefined
 
   constructor(private readonly ctx: Context, private readonly product: AcpProduct, private readonly config: AcpProviderConfig,
-    private readonly managedPath?: () => Promise<string | undefined>) {
+    private readonly managedPath?: () => Promise<string | undefined>, private readonly savedPath?: () => string | undefined) {
     this.info = acpProviderInfo(product, config)
   }
 
   /** @returns Models advertised by the CLI before any prompt is sent. */
   async listModels(): Promise<readonly HarnessModelInfo[]> {
     this.catalogLifetime.signal.throwIfAborted()
-    if (this.catalogProbe !== undefined) return this.catalogProbe
-    const pending = this.probeModels()
-    this.catalogProbe = pending
+    const path = this.configuredPath()
+    const running = this.catalogProbes.get(path)
+    if (running !== undefined) return running
+    const pending = this.probeModels(path).then(models => {
+      if (models.length === 0) throw new AcpProbeError('acp-models')
+      return models
+    })
+    this.catalogProbes.set(path, pending)
     try { return await pending }
-    finally { this.catalogProbe = undefined }
+    finally { this.catalogProbes.delete(path) }
   }
 
   /** @returns The latest account quota read; this never starts a process. */
@@ -344,33 +356,43 @@ export class AcpManagedProvider implements HarnessProvider {
     return true
   }
 
-  private async resolveLaunch(): Promise<CursorLaunch> {
-    const configured = this.config.binaryPath
+  private configuredPath(): string | undefined {
+    return this.config.binaryPath ?? this.savedPath?.()
+  }
+
+  private async resolveLaunch(configured: string | undefined): Promise<CursorLaunch> {
     const managed = configured === undefined ? await this.managedPath?.() : undefined
+    const path = configured ?? managed
+    if (this.product.id === 'antigravity' && path !== undefined && isAntigravityDesktop(path)) {
+      throw new AntigravityDesktopError(path)
+    }
     let launch: CursorLaunch
-    if (this.product.id === 'cursor') launch = await resolveCursorLaunch(configured ?? managed, this.config.env)
+    if (this.product.id === 'cursor') launch = await resolveCursorLaunch(path, this.config.env)
     else {
-      const executable = await resolveHostExecutable(this.product.command, configured ?? managed, this.config.env)
-      launch = { ...executable, argv: [executable.executable], env: this.config.env }
+      const executable = await resolveHostExecutable(this.product.command, path, this.config.env)
+      const env = this.product.id === 'kimi' ? await kimiLaunchEnv(this.config.env) : this.config.env
+      launch = { ...executable, argv: [executable.executable], env }
     }
     return managed === undefined ? launch : { ...launch, source: 'managed' }
   }
 
-  private async probeModels(): Promise<readonly HarnessModelInfo[]> {
+  private async probeModels(path: string | undefined): Promise<readonly HarnessModelInfo[]> {
     const signal = AbortSignal.any([this.catalogLifetime.signal, AbortSignal.timeout(this.config.startupTimeoutMs)])
-    const launch = await this.resolveLaunch()
-    signal.throwIfAborted()
-    const cwd = await mkdtemp(join(tmpdir(), 'dsh-acp-models-'))
+    let cwd: string | undefined
     let child: SubprocessHandle | undefined
     let connection: AcpConnection | undefined
+    let phase: AcpProbeError['errorCode'] = 'acp-launch'
     let quotaOwnsProbe = false
     const close = async () => {
       connection?.close()
       try {
         if (child !== undefined) { child.terminate(); await child.waitForExit() }
-      } finally { await rm(cwd, { recursive: true, force: true }) }
+      } finally { if (cwd !== undefined) await rm(cwd, { recursive: true, force: true }) }
     }
     try {
+      const launch = await this.resolveLaunch(path)
+      signal.throwIfAborted()
+      cwd = await mkdtemp(join(tmpdir(), 'dsh-acp-models-'))
       signal.throwIfAborted()
       child = this.ctx.subprocess.spawn({
         argv: [...launch.argv, ...this.product.argv], cwd, env: launch.env,
@@ -383,8 +405,10 @@ export class AcpManagedProvider implements HarnessProvider {
         throw new Error('ACP model discovery does not provide host capabilities')
       })
       void child.done.then(() => connection?.close(createLlmError('ACP process exited', 'FEDERATED_HARNESS_PROCESS_EXIT')), () => connection?.close(createLlmError('ACP process failed', 'FEDERATED_HARNESS_PROCESS_EXIT')))
+      phase = 'acp-initialize'
       const initialized = await initializeAcp(connection, signal, this.product.id === 'cursor')
       if (this.product.id === 'cursor') {
+        phase = 'acp-models'
         const quotaSignal = AbortSignal.any([this.catalogLifetime.signal, AbortSignal.timeout(this.config.startupTimeoutMs)])
         this.startQuota(() => readCursorCliQuota(this.ctx, launch.argv, { ...this.config, env: launch.env }, quotaSignal), quotaSignal)
         try {
@@ -393,8 +417,10 @@ export class AcpManagedProvider implements HarnessProvider {
           if (!(error instanceof AcpRequestError) || error.code !== -32601) throw error
         }
       }
+      phase = 'acp-session'
       const opened = acpObject(await connection.request('session/new', { cwd, mcpServers: [] }, signal))
       if (typeof opened?.sessionId !== 'string' || opened.sessionId.length === 0) throw new Error('ACP did not return a session ID')
+      phase = 'acp-models'
       const id = this.product.id
       const models = catalogFromSession(id, opened)
       // Kimi persists even an empty catalog probe. Only remove the session just created in this temporary cwd.
@@ -418,6 +444,10 @@ export class AcpManagedProvider implements HarnessProvider {
         this.startQuota(() => readStandaloneCliQuota(this.ctx, id, launch.executable, this.config, quotaSignal), quotaSignal)
       }
       return models
+    } catch (error) {
+      if (this.catalogLifetime.signal.aborted || error instanceof AntigravityDesktopError
+        || (error instanceof AcpRequestError && error.authenticationRequired)) throw error
+      throw new AcpProbeError(phase, error instanceof Error && error.name === 'TimeoutError')
     } finally {
       if (!quotaOwnsProbe) await close()
     }
@@ -426,8 +456,13 @@ export class AcpManagedProvider implements HarnessProvider {
   /** Describe the resolved executable without creating or authenticating a native session. */
   async inspectRuntime(probe: boolean): Promise<HarnessRuntimeDetails> {
     let launch: CursorLaunch
-    try { launch = await this.resolveLaunch() }
-    catch (error) { return { status: 'unavailable', ...(error instanceof WindowsCliWrapper && { windowsWrapper: true }) } }
+    const path = this.configuredPath()
+    try { launch = await this.resolveLaunch(path) }
+    catch (error) {
+      if (error instanceof AntigravityDesktopError) return { status: 'unavailable', executable: error.executable }
+      return { status: 'unavailable', ...(error instanceof WindowsCliWrapper && { windowsWrapper: true }),
+        ...(path !== undefined && { executable: path }) }
+    }
     const { executable, source } = launch
     if (!probe) return { executable, source, status: 'resolved' }
     let child: SubprocessHandle | undefined
@@ -443,7 +478,8 @@ export class AcpManagedProvider implements HarnessProvider {
       const text = child.collected.stdout?.readFrom(0).text ?? ''
       // OpenCode prefixes its version with v; Copilot ends its version sentence with a period.
       const version = /\bv?(\d+\.\d+\.\d+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?(?:\+[a-z0-9-]+(?:\.[a-z0-9-]+)*)?)(?=\.?(?:\s|$))/iu.exec(text)?.[1]
-      return outcome.exitCode === 0 && version !== undefined ? { executable, source, status: 'verified', version } : { executable, source, status: 'probe-failed' }
+      // A plain version string can come from an unrelated executable. listModels checks ACP without sending a prompt.
+      return outcome.exitCode === 0 && version !== undefined ? { executable, source, status: 'resolved', version } : { executable, source, status: 'probe-failed' }
     } catch {
       return { executable, source, status: 'probe-failed' }
     } finally {
@@ -466,7 +502,7 @@ export class AcpManagedProvider implements HarnessProvider {
     const key = String(request.dshSessionId)
     if (this.disposed || this.active.has(key)) throw new Error('ACP session is unavailable or already running')
     request.signal.throwIfAborted()
-    const launch = await this.resolveLaunch()
+    const launch = await this.resolveLaunch(this.configuredPath())
     request.signal.throwIfAborted()
     const systemParts = [request.unifiedPrompt, request.customSystemPrompt]
       .filter((text): text is string => text !== undefined && text.trim() !== '')
@@ -866,7 +902,7 @@ export class AcpManagedProvider implements HarnessProvider {
     for (const { child, connection } of active) { connection?.close(); child.terminate() }
     await Promise.all([
       ...active.map(({ child }) => child.waitForExit()),
-      this.catalogProbe?.catch(() => { /* The catalog caller receives the failure. */ }),
+      Promise.allSettled(this.catalogProbes.values()),
       this.quotaWork,
     ])
   }

@@ -16,6 +16,7 @@ interface FakeResponse {
   status: number
   body: string
   writeHead(status: number): void
+  write(chunk: string): void
   end(body?: string): void
 }
 
@@ -51,7 +52,8 @@ function response(): FakeResponse {
     status: 0,
     body: '',
     writeHead(status: number) { fake.status = status },
-    end(body?: string) { fake.body = body ?? '' },
+    write(chunk) { fake.body += chunk },
+    end(body?: string) { fake.body += body ?? '' },
   }
   return fake
 }

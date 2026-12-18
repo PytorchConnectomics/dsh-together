@@ -763,6 +763,44 @@ describe('ZcodeAppServerClient ask folding', () => {
 })
 
 describe('ZcodeManagedProvider.runTurn', () => {
+  it('routes new turns to a replacement core without stopping a running turn', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'zcode-select-'))
+    const first = join(home, 'first.cjs')
+    const second = join(home, 'another core.cjs')
+    await Promise.all([writeFile(first, ''), writeFile(second, '')])
+    let pin = first
+    const old = scriptedAppServer({ cancelFirstSend: true })
+    const next = scriptedAppServer({})
+    const stopOld = vi.spyOn(old.handle, 'terminate')
+    const spawn = vi.fn((spec: SubprocessSpawnSpec) => spec.argv[1] === first ? old.handle : next.handle)
+    const provider = new ZcodeManagedProvider({ subprocess: { spawn }, logger: { warn: vi.fn(), info: vi.fn() } } as never,
+      { models: [], env: {}, disposeGraceMs: 3000, home, codingPlanQuota: false },
+      { executable: first, source: 'explicit' }, () => pin)
+    const pending = provider.runTurn(turnRequest())
+    try {
+      await vi.waitFor(() => expect(old.written().some(frame => frame.method === 'session/send')).toBe(true))
+      pin = second
+      await expect(provider.inspectRuntime()).resolves.toMatchObject({ executable: second })
+      await expect(provider.runTurn(turnRequest({ dshSessionId: 'other' }))).resolves.toMatchObject({ status: 'completed' })
+      expect(spawn.mock.calls.map(([spec]) => spec.argv[1])).toEqual([first, second])
+      expect(stopOld).not.toHaveBeenCalled()
+      old.push({ method: 'session/event', params: {
+        sessionId: 'sess_turn_1', type: 'turn.completed',
+        payload: { response: 'done', resultType: 'success', usage: { inputTokens: 10, outputTokens: 2, totalTokens: 12 } },
+      } })
+      await expect(pending).resolves.toMatchObject({ status: 'completed' })
+      expect(stopOld).toHaveBeenCalledOnce()
+      pin = join(home, 'missing.cjs')
+      await expect(provider.inspectRuntime()).resolves.toMatchObject({ status: 'unavailable' })
+      await expect(provider.runTurn(turnRequest())).rejects.toThrow('ZCode')
+      expect(spawn).toHaveBeenCalledTimes(2)
+    } finally {
+      await provider.dispose()
+      await pending.catch(() => undefined)
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it('steering interrupts the native leg and redirects with the interjection, surviving the stop watchdog', async () => {
     vi.useRealTimers()
     const server = scriptedAppServer({ sessionId: 'sess_steer', cancelFirstSend: true, liveTools: true })

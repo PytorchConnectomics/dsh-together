@@ -90,11 +90,13 @@ Windows, macOS and Linux use available x64 or ARM64 builds. Managed installation
 
 Codex, Claude Code, Copilot, OpenCode and Grok check official npm for release metadata first. On network or HTTP failures, Together checks npm-signed metadata from npmmirror. Mirrors can lag: review the version on first install. If a newer managed version is active, Together shows both versions and keeps the current one. If Windows finds only a `.cmd` or `.bat` launcher, select a native `.exe` or a managed copy.
 
-After confirmation of a release from official npm, Together samples the same build from both sources and prefers the faster one. It checks SHA-512 for npm and Antigravity files and SHA-256 for Kimi Code. Where supported, it downloads parts in parallel and resumes interrupted parts within the same installation. Servers without range support and Cursor use whole-file downloads. The guide displays speed, bytes received and verification status.
+After confirmation of a release from official npm, Together samples the same build from both sources and prefers the faster one. It checks SHA-512 for npm and Antigravity files and SHA-256 for Kimi Code. Where supported, it downloads parts in parallel and resumes interrupted parts within the same installation. Servers without range support and Cursor use whole-file downloads. The guide displays speed, bytes received and verification status. For slow downloads, leave the panel open. Together checks the result of the confirmed installation without starting another download.
 
 The guide’s **Network diagnostics** checks npm, npmmirror, GitHub, Cursor, Antigravity and Kimi Code separately. The last three checks cover the publisher’s release metadata and package URL, not the npm mirror. If a publisher is unreachable, reuse a local copy or specify its path. Reachability does not verify account or model access. **Advanced settings** offers automatic, system, manual and direct modes. Manual proxy addresses must use `http://host:port` without credentials. Select **General** at the top left to return to engine ordering, toggles, paths and new chat preferences.
 
 In automatic mode, public downloads honor the DSH proxy environment first. Otherwise Together checks the current macOS or Windows user’s fixed HTTPS proxy and domain exceptions. It does not execute PAC scripts or connect directly to SOCKS proxies. Use a manual HTTP proxy on those networks. This does not configure the engines or affect host downloads before Together is installed.
+
+In the local engine settings, open **Runtime component → Set path manually** and enter an absolute path. After an edit, **Detect and refresh**, **Save path** and Enter all save the change and wait for the host to confirm it before checking the new path. If saving fails, Together keeps your input and does not check the old program. New connections use the new path without restarting DSH. Clear the field and save to restore automatic discovery; for Claude Code, select another source instead. If the host profile pins a path, change it in that profile.
 
 #### DSH (`dsh`)
 - Uses the host DeepSeek Harness loop, models, skills, and tools directly.
@@ -117,13 +119,14 @@ In automatic mode, public downloads honor the DSH proxy environment first. Other
 #### ZCode (`zcode`)
 - **Desktop App runtime (no standalone CLI)**: Install **ZCode Desktop**, then sign in or configure a personal API provider. Personal providers do not require a ZCode account.
 - **Automatic discovery**: On macOS, Together checks `/Applications` and `~/Applications` first, then looks for publisher-signed ZCode bundles in the Spotlight index; on Windows, it checks standard paths and the uninstall registry. Together launches the bundled `zcode.cjs` core, not the desktop app.
-- **Custom app path**: In **Settings → Agent Engine → General → Engine configuration → ZCode**, use **Choose App** on macOS Desktop or enter the full path to the `.app` or `zcode.cjs`. Save and restart DSH to apply the override. Enter a path manually if Spotlight cannot find or verify the bundle.
+- **Custom app path**: In **Settings → Agent Engine → General → Engine configuration → ZCode**, use **Choose App** on macOS Desktop or enter the full path to the `.app` or `zcode.cjs`. Once saved, new tasks use the selected core while running tasks finish on the original core. Reading the model registry does not verify that the core can start. Enter a path manually if Spotlight cannot find or verify the bundle.
 - **Model changes**: Together reads the personal providers configured in ZCode and adds metadata from ZCode's built-in registry. After adding a model to an existing API provider, refresh the model picker. ZCode 4.0's running core reloads the registry without restarting DSH.
 - **Models & Coding Plans**: Exposes personal provider models (`provider/model`) alongside authenticated official personal GLM Coding Plan models (trial gateway plans that reject static keys remain desktop-only).
 
 #### Six ACP Harnesses (`copilot` / `opencode` / `antigravity` / `cursor` / `grok` / `kimi`)
 - **Runtime component**: Cursor and Antigravity need their official CLI (`agent` / `agy`), not just the desktop IDE. Prepare it in Settings and complete any account setup in the publisher’s tool.
-- **Detection and manual paths**: Reuse existing components. Windows and macOS also check the user’s `.local/bin`, plus `.opencode/bin` for OpenCode. When automatic preparation is available, the manual path editor starts collapsed. For an existing install, save the absolute path under **Runtime component → Set path manually** and restart DSH when prompted.
+- **Detection and manual paths**: Reuse existing components. Windows and macOS also check the user’s `.local/bin`, plus `.opencode/bin` for OpenCode. When automatic preparation is available, the manual path editor starts collapsed.
+- **Antigravity on Windows**: Select **Manage engines and paths → Antigravity**. Choose `agy.exe` in Desktop or enter its absolute path, not the desktop app `Antigravity.exe`. If the host profile pins the path, change `antigravity.binaryPath` there instead.
 - **Engine-specific behavior**:
   - **Cursor (`agent acp`)**: On Windows, in addition to native `.exe` binaries, official `agent.cmd` and `cursor-agent.cmd` wrappers are supported directly — DSH Together resolves and launches the co-located bundled `node.exe` and `index.js` without invoking `cmd.exe`.
   - **GitHub Copilot (`copilot --acp --stdio`)**: Bridges shared DSH MCP tools over a per-turn authenticated loopback HTTP endpoint that closes immediately when the turn finishes.
@@ -135,7 +138,7 @@ In automatic mode, public downloads honor the DSH proxy environment first. Other
 <a id="kimi-code"></a>
 #### Kimi Code (`kimi acp`)
 
-1. Select **Kimi Code** in Quick setup and choose **Detect and refresh**. Together checks `PATH` and `.kimi-code/bin` in your home directory. You can also set the absolute path to `kimi` or `kimi.exe`. Windows requires Git Bash from [Git for Windows](https://github.com/MoonshotAI/kimi-code#install).
+1. Select **Kimi Code** in Quick setup and choose **Detect and refresh**. Together checks `PATH` and `.kimi-code/bin` in your home directory. You can also set the absolute path to `kimi` or `kimi.exe`. Windows requires Git Bash from [Git for Windows](https://github.com/MoonshotAI/kimi-code#install). If you installed Git after starting Desktop, Together checks the saved system and user `Path` and appends a Git directory to the Kimi process only if it finds both `git.exe` and the accompanying `bin/bash.exe`. If the profile sets `kimi.env.PATH`, include Git’s `cmd` or `bin` directory there.
 2. If the CLI is missing, choose **Prepare automatically**. Together downloads the x64 or ARM64 executable for macOS, Windows or Linux (glibc) from Kimi’s official distribution and checks its SHA-256 against the release manifest without running an installer script.
 3. Start the detected `kimi` in a terminal and run `/login` or configure your own model. Refresh in Together, then use the composer’s model picker or `/harness kimi` to switch.
 
@@ -442,6 +445,8 @@ DSH Together preserves the standard DSH Session JSONL format without custom brea
   - **A**: When an external engine reports an interrupted turn and DSH did not cancel it, the session records `FEDERATED_HARNESS_INTERRUPTED`. The code does not identify the cause or trigger native LLM request retries.
 - **Q: I installed the Cursor / Antigravity desktop IDE — why doesn't it show up as ready?**
   - **A**: Prepare `agent` (Cursor) or `agy` (Antigravity) under **Runtime component**, configure the account as required by the publisher, and select **Detect and refresh**. A desktop IDE alone is not enough.
+- **Q: Why does an ACP engine report a version but no models?**
+  - **A**: A version number alone does not confirm ACP support. Check the displayed executable path and select **Detect and refresh**. Quick setup marks a component reusable only when that check returns a nonempty native model list from the selected component. Cached and fallback lists do not count. Errors identify the failed step: starting the program, initializing ACP (`initialize`), creating a session (`session/new`) or reading models. Cursor first tries `cursor/list_available_models` to read models directly. A sign-in request appears separately.
 - **Q: Why can't I find a ZCode CLI installer?**
   - **A**: ZCode has no standalone CLI; DSH Together drives the agent core bundled inside **ZCode Desktop**. See [ZCode configuration](#zcode-zcode).
 - **Q: `codex` fails to launch on Windows even though `codex` works in my terminal?**

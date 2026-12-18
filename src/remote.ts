@@ -9,7 +9,7 @@ import { isExternalHarness } from './harness-ids.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { HarnessCatalog } from './catalog.ts'
-import { AcpRequestError } from './providers/acp-connection.ts'
+import { AcpProbeError, AcpRequestError } from './providers/acp-connection.ts'
 import type { ExternalHarnessId, HarnessRuntimeDetails } from './contracts.ts'
 import { MODEL_INVOCATIONS, REMOTE_NAMESPACE, type FederatedModelsResult, type FederatedRuntimeStatus, type ModelCatalogRefresh, type InstructionTrace } from './invocations.ts'
 import type { FederatedHarnessRuntime } from './runtime.ts'
@@ -43,7 +43,7 @@ export const TYPERT_MANIFEST = {
   invocations: MODEL_INVOCATIONS,
 }
 
-/** Profile values captured at plugin load, before adapters are registered. */
+/** Profile settings and the path policy in effect at the time of inspection. */
 export type LoadedHarnessPolicy = Pick<FederatedRuntimeStatus, 'profileEnabled' | 'enabledAtLoad' | 'profileModel' | 'cliInstallEnabled' | 'runtimePathEditable' | 'appliedRuntimePath'>
 
 /** Expose the plugin's native model catalogs to the connected clients. */
@@ -65,7 +65,7 @@ export class FederatedHarnessCatalogService extends TypertRemoteService {
     return await provider?.readQuota?.() ?? { status: 'unsupported' }
   }
 
-  private readonly runtimeProbes = new Map<ExternalHarnessId, Promise<HarnessRuntimeDetails>>()
+  private readonly runtimeProbes = new Map<ExternalHarnessId, { path: string | undefined; pending: Promise<HarnessRuntimeDetails> }>()
   /**
    * @param ctx - owning Cordis Context.
    * @param runtime - router that owns the registered Harness providers.
@@ -79,6 +79,7 @@ export class FederatedHarnessCatalogService extends TypertRemoteService {
     private readonly catalog: HarnessCatalog,
     private readonly policy: Readonly<Record<ExternalHarnessId, LoadedHarnessPolicy>>,
     private readonly discovery?: {
+      readonly runtimeKey?: (id: ExternalHarnessId) => string | undefined
       readonly retryRegistration: (id: ExternalHarnessId) => void
       readonly record: (id: ExternalHarnessId, available: boolean) => Promise<void>
     },
@@ -105,18 +106,23 @@ export class FederatedHarnessCatalogService extends TypertRemoteService {
     const base = { ...policy, registered: true, transport: provider.info.transport }
     if (provider.inspectRuntime === undefined) return base
     if (!probe) return { ...base, runtime: await provider.inspectRuntime(false) }
-    let pending = this.runtimeProbes.get(harness)
-    if (pending === undefined) {
-      pending = provider.inspectRuntime(true).then(async details => {
-        await this.discovery?.record(harness, details.status !== 'unavailable')
+    const runtimeKey = () => this.discovery?.runtimeKey?.(harness) ?? this.policy[harness].appliedRuntimePath
+    const path = runtimeKey()
+    let probeEntry = this.runtimeProbes.get(harness)
+    if (probeEntry === undefined || probeEntry.path !== path) {
+      const pending = provider.inspectRuntime(true).then(async details => {
+        if (this.runtimeProbes.get(harness)?.pending === pending && runtimeKey() === path) {
+          await this.discovery?.record(harness, details.status !== 'unavailable' && details.status !== 'probe-failed')
+        }
         return details
       })
-      this.runtimeProbes.set(harness, pending)
+      probeEntry = { path, pending }
+      this.runtimeProbes.set(harness, probeEntry)
     }
     try {
-      return { ...base, runtime: await pending }
+      return { ...base, runtime: await probeEntry.pending }
     } finally {
-      if (this.runtimeProbes.get(harness) === pending) this.runtimeProbes.delete(harness)
+      if (this.runtimeProbes.get(harness) === probeEntry) this.runtimeProbes.delete(harness)
     }
   }
 
@@ -152,6 +158,7 @@ export class FederatedHarnessCatalogService extends TypertRemoteService {
         ...(entry.needsRefresh ? { needsRefresh: true } : {}),
       }
     } catch (error: unknown) {
+      if (error instanceof AcpProbeError) return { ok: false, errorCode: error.errorCode, error: error.message }
       if (error instanceof AcpRequestError && error.authenticationRequired) {
         return { ok: false, errorCode: 'authentication-required', error: error.message }
       }

@@ -1,7 +1,8 @@
 import { SetupCenter, canPrepare } from './SetupCenter.tsx'
 import { isCliHarness } from '../cli-install-contract.ts'
 import { CliInstallControl } from './CliInstallControl.tsx'
-import { ClaudeRuntimeControl, RuntimeComponentSection, RuntimePathEntry, RuntimeSetupHint, runtimePathNeedsAttention } from './RuntimeComponentSection.tsx'
+import { ClaudeRuntimeControl, RuntimeComponentSection, RuntimePathEntry, RuntimeSetupHint, modelCheckMessage, runtimePathNeedsAttention } from './RuntimeComponentSection.tsx'
+import { isAntigravityDesktop } from '../antigravity-path.ts'
 import { EXTERNAL_HARNESS_IDS, isAcpHarness, isRuntimePathHarness } from '../harness-ids.ts'
 /** Per-Harness enablement, native model defaults, and new-conversation memory. */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
@@ -42,6 +43,7 @@ interface Props extends PropsLocale<'federatedHarness'> {
 
 
 export interface ModelState {
+  readonly checked?: boolean
   readonly invalidated?: boolean
   readonly models: readonly HarnessModelInfo[]
   readonly loading: boolean
@@ -170,7 +172,8 @@ function ManageQuota({ id, active, catalog, loadModels, loadQuota, style, t }: {
     void (async () => {
       try {
         let next = await loadQuota(id)
-        if (current && next.status === 'not-loaded') {
+        // Only warm a cold directory. Quota reads must never retry a check or replace its error.
+        if (current && next.status === 'not-loaded' && !catalog && id !== 'antigravity') {
           await loadModels(id, 'if-stale')
           if (current) next = await loadQuota(id)
         }
@@ -212,49 +215,73 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
   const [dshCatalog, setDshCatalog] = useState<ModelState>()
   const { settings } = model
   const { showQuota, quotaStyle } = resolveAppearance(settings.appearance)
+  const savedPath = useCallback((id: ExternalHarnessId) => id === 'claude'
+    ? settings.claudeRuntime?.source === 'custom' ? settings.claudeRuntime.path : ''
+    : settings.runtimePaths?.[id] ?? '', [settings.claudeRuntime, settings.runtimePaths])
+  const [drafts, setDrafts] = useState<Partial<Record<ExternalHarnessId, { value: string; submitted: boolean } | undefined>>>({})
+  const savePath = (id: ExternalHarnessId, value: string) => {
+    setDrafts(current => ({ ...current, [id]: { value, submitted: true } }))
+    model.save(id === 'claude' ? { claudeRuntime: { source: 'custom', path: value } } : { runtimePaths: { [id]: value } })
+  }
+  const pathRevision = useRef<Partial<Record<ExternalHarnessId, number>>>({})
   const disabled = model.loading || model.saving || model.error === 'load'
   const order = resolveHarnessOrder(settings.appearance)
   const { rowProps: cardDrag, dragHandle } = useReorder(order, disabled, t,
     next => model.save({ appearance: { harnessOrder: next } }))
 
   useEffect(() => subscribeNativeCatalog?.(({ harness, result }) => {
-    setCatalogs(current => ({ ...current, [harness]: result === null ? {
-      models: [], loading: false, failed: false, invalidated: true,
-    } : {
-      models: result.models ?? [], loading: false, failed: false, source: result.source,
-    } }))
+    setCatalogs(current => {
+      if (result === null) return { ...current, [harness]: { models: [], loading: false, failed: false, invalidated: true } }
+      // A background directory cannot supersede an explicit check.
+      const previous = current[harness]
+      if (previous?.loading || previous?.failed || (previous?.invalidated && result.needsRefresh)) return current
+      return { ...current, [harness]: {
+        models: result.models ?? [], loading: false, failed: false, source: result.source,
+        checked: previous?.checked === true && result.source === 'native' && !result.needsRefresh,
+      } }
+    })
   }), [subscribeNativeCatalog])
 
   const loadCatalog = useCallback(async (id: ExternalHarnessId, refresh: boolean, signal: AbortSignal) => {
-    setCatalogs(current => ({ ...current, [id]: { models: [], ...current[id], loading: true, failed: false, errorCode: undefined } }))
+    const revision = pathRevision.current[id]
+    const stale = () => signal.aborted || revision !== pathRevision.current[id]
+    setCatalogs(current => ({ ...current, [id]: { models: [], ...current[id], loading: true, failed: false, invalidated: false, errorCode: undefined } }))
     try {
       const result = await loadModels(id, refresh)
       if (!result.ok) {
-        if (!signal.aborted) setCatalogs(current => ({ ...current, [id]: {
+        if (!stale()) setCatalogs(current => ({ ...current, [id]: {
           models: [], ...current[id], loading: false, failed: true, errorCode: result.errorCode,
         } }))
         return
       }
-      if (!signal.aborted) setCatalogs(current => ({
-        ...current, [id]: { models: result.models ?? [], loading: false, failed: false, source: result.source },
+      if (!stale()) setCatalogs(current => ({
+        ...current, [id]: { models: result.models ?? [], loading: false, failed: false, source: result.source, checked: refresh && result.source === 'native' && !result.needsRefresh },
       }))
     } catch (failure: unknown) {
       // Keep the last successful rows and their source when refresh fails.
-      if (!signal.aborted) setCatalogs(current => ({ ...current, [id]: { models: [], ...current[id], loading: false, failed: true } }))
+      if (!stale()) setCatalogs(current => ({ ...current, [id]: { models: [], ...current[id], loading: false, failed: true } }))
     }
   }, [loadModels])
 
   const load = useCallback(async (id: ExternalHarnessId, probe: boolean, signal: AbortSignal) => {
+    const revision = (pathRevision.current[id] ?? 0) + 1
+    pathRevision.current[id] = revision
+    const stale = () => signal.aborted || revision !== pathRevision.current[id]
     setRuntimes(current => ({ ...current, [id]: { value: current[id]?.value, loading: true, failed: false } }))
     let status: FederatedRuntimeStatus
     try {
       status = await loadRuntime(id, probe)
     } catch (failure: unknown) {
       // A transport failure is not an adapter failure or a change in enablement.
-      if (!signal.aborted) setRuntimes(current => ({ ...current, [id]: { value: current[id]?.value, loading: false, failed: true } }))
+      if (stale()) return
+      setRuntimes(current => ({ ...current, [id]: { value: current[id]?.value, loading: false, failed: true } }))
+      setCatalogs(current => {
+        const previous = current[id]
+        return previous?.loading ? { ...current, [id]: { ...previous, loading: false, checked: false } } : current
+      })
       return
     }
-    if (signal.aborted) return
+    if (stale()) return
     setRuntimes(current => ({ ...current, [id]: { value: status, loading: false, failed: false } }))
     if (!probe) return
     void model.refreshDiscovery()
@@ -272,13 +299,22 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
     return () => { controller.abort() }
   }, [load])
 
-  const claudeKey = JSON.stringify(settings.claudeRuntime)
-  const lastClaudeKey = useRef(claudeKey)
+  const claudeKey = JSON.stringify(settings.claudeRuntime ?? { source: 'sdk' })
+  const lastClaudeKey = useRef<string | undefined>(undefined)
+  // Only a confirmed write may start the selected executable. Initial settings reads never run it.
   useEffect(() => {
-    if (lifetime === undefined || lifetime.aborted || lastClaudeKey.current === claudeKey) return
+    if (!lifetime || lifetime.aborted || model.loading || model.saving || model.error) return
+    const claudeChanged = lastClaudeKey.current !== undefined && lastClaudeKey.current !== claudeKey
     lastClaudeKey.current = claudeKey
-    void load('claude', false, lifetime)
-  }, [claudeKey, lifetime, load])
+    for (const id of EXTERNAL_HARNESS_IDS) {
+      const draft = drafts[id]
+      const confirmed = draft?.submitted && draft.value === savedPath(id)
+      if (!confirmed && !(id === 'claude' && claudeChanged)) continue
+      setDrafts(current => ({ ...current, [id]: undefined }))
+      setCatalogs(current => ({ ...current, [id]: { models: [], loading: false, failed: false, invalidated: true } }))
+      void load(id, !!confirmed, lifetime)
+    }
+  }, [drafts, savedPath, claudeKey, lifetime, load, model.loading, model.saving, model.error])
 
   const loadDshCatalog = async () => {
     setDshCatalog(current => ({ models: current?.models ?? [], loading: true, failed: false }))
@@ -300,7 +336,7 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
     const applied = runtimes[id]?.value
     const status = applied?.runtime?.status
     const catalog = catalogs[id]
-    if (lifetime && applied?.registered && status !== 'unavailable' && status !== 'probe-failed' && (!catalog || catalog.failed)) {
+    if (lifetime && applied?.registered && status !== 'unavailable' && status !== 'probe-failed' && !catalog) {
       void loadCatalog(id, false, lifetime)
     }
   }
@@ -360,6 +396,13 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                   : applied.registered ? 'registered' : 'not-registered'
         const selected = settings.defaults?.[id]?.model ?? ''
         const catalog = catalogs[id]
+        const draft = drafts[id]
+        const saved = savedPath(id)
+        const edit = { value: draft?.value ?? saved, submitted: !!draft?.submitted,
+          change: (value: string) => setDrafts(current => ({ ...current, [id]: { value, submitted: false } })) }
+        const path = edit.value.trim()
+        const edited = path !== saved
+        const desktop = id === 'antigravity' && isAntigravityDesktop(facts?.executable)
         const models = [...new Map((catalog?.models ?? []).map(item => [item.id, item])).values()]
         const configured = selected === '' ? applied?.profileModel : selected
         const toggleModels = configured !== undefined && !models.some(item => item.id === configured)
@@ -380,7 +423,8 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                     : current === undefined ? t('manage.runtime') : t(`manage.current.${current}`)}</span>
                 </span>
               </button>
-              {showQuota && !catalog?.invalidated && model.error !== 'load' && applied?.registered === true && facts?.status !== 'unavailable' ? (
+              {showQuota && !catalog?.invalidated && model.error !== 'load' && applied?.registered === true
+                && !inspection?.loading && !inspection?.failed && facts?.status !== 'unavailable' && facts?.status !== 'probe-failed' ? (
                 <ManageQuota id={id} active={active} catalog={catalog}
                   loadModels={loadModels} loadQuota={loadQuota} style={quotaStyle} t={t} />
               ) : null}
@@ -391,16 +435,27 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
               <RuntimeComponentSection t={t} harness={t(`harness.${id}`)} status={applied}
                 loading={inspection?.loading === true || catalog?.loading === true} failed={inspection?.failed === true}
                 nativePermissions={isAcpHarness(id)}
-                checkDisabled={applied?.profileEnabled === false || lifetime === undefined || inspection?.loading === true || catalog?.loading === true}
-                onCheck={() => { if (lifetime !== undefined) void load(id, true, lifetime) }}>
+                checkDisabled={disabled || applied?.profileEnabled === false || lifetime === undefined
+                  || (id === 'antigravity' && isAntigravityDesktop(applied?.runtimePathEditable ? path : facts?.executable))
+                  || (id === 'claude' && draft !== undefined && path === '')
+                  || (!edited && (inspection?.loading === true || catalog?.loading === true))}
+                onCheck={() => {
+                  if (edited) savePath(id, path)
+                  else if (lifetime !== undefined) void load(id, true, lifetime)
+                }}>
+                {desktop && !applied?.runtimePathEditable && <p className={css.rowDesc} role="alert">{t('manage.agyProfile')}</p>}
                 {facts?.windowsWrapper && <p className={css.rowDesc}>{t('manage.wrapperHint')}</p>}
                 {id === 'claude' && applied?.runtimePathEditable === true
                   && (isLocalRuntimeEditorHost(window.location.hostname) || isDesktopRuntimeEditor(window.location)) ? (
                   <ClaudeRuntimeControl key={claudeKey} t={t} saved={settings.claudeRuntime} canInstall={applied.cliInstallEnabled === true}
                     missingSdk={facts?.status === 'unavailable' && facts.source === 'sdk'}
                     wrapper={facts?.windowsWrapper === true}
-                    disabled={disabled || inspection?.loading === true || catalog?.loading === true} failed={model.error === 'save'}
-                    save={claudeRuntime => model.save({ claudeRuntime })} />
+                    edit={edit} editing={!!draft} disabled={disabled} failed={model.error === 'save'}
+                    save={claudeRuntime => {
+                      if (claudeRuntime.source === 'custom') return savePath(id, claudeRuntime.path)
+                      setDrafts(current => ({ ...current, claude: undefined }))
+                      model.save({ claudeRuntime })
+                    }} />
                 ) : null}
                 {canInstall ? (
                   <CliInstallControl id={id} t={t} missing={facts?.status === 'unavailable'}
@@ -415,10 +470,10 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
                   && (isLocalRuntimeEditorHost(window.location.hostname) || isDesktopRuntimeEditor(window.location)) ? (
                   <RuntimePathEntry t={t}
                     label={`${t(`harness.${id}`)} ${t('manage.runtimePath')}`}
-                    saved={settings.runtimePaths?.[id] ?? ''} applied={applied.appliedRuntimePath ?? ''}
+                    saved={saved} edit={edit}
                     attention={!canInstall && runtimePathNeedsAttention(settings.runtimePaths?.[id] ?? '', facts?.status)}
-                    kind={id === 'zcode' || id === 'cursor' ? id : 'cli'} disabled={disabled} failed={model.error === 'save'}
-                    save={path => model.save({ runtimePaths: { [id]: path } })} />
+                    kind={id === 'zcode' || id === 'cursor' || id === 'antigravity' ? id : 'cli'} disabled={disabled} failed={model.error === 'save'}
+                    save={value => savePath(id, value)} />
                 ) : null}
                 {applied?.profileEnabled && facts && facts.status !== 'unavailable' && facts.status !== 'probe-failed' ? <RuntimeSetupHint t={t} id={id}
                   needsAuth={catalog?.errorCode === 'authentication-required'} /> : null}
@@ -426,7 +481,7 @@ export function HarnessManagePanel({ t, model, active, loadModels, loadQuota, lo
               <div className={css.row}>
                 <div className={css.rowText}>
                   <span className={css.rowTitle}>{t('manage.defaultModel')}</span>
-                  {catalog?.failed === true && (catalog.errorCode !== 'authentication-required' || !facts || facts.status === 'unavailable') ? <p className={css.rowDesc}>{t(catalog.errorCode === 'authentication-required' ? 'manage.modelsAuthRequired' : 'manage.modelsError')}</p> : null}
+                  {catalog?.failed === true && (catalog.errorCode !== 'authentication-required' || !facts || facts.status === 'unavailable') ? <p className={css.rowDesc} role="alert">{t(modelCheckMessage(catalog.errorCode))}</p> : null}
                   {catalog && !catalog.loading && !catalog.failed && !catalog.invalidated && models.length === 0 ? <p className={css.rowDesc}>{t('catalog.empty')}</p> : null}
                   {catalog?.source === undefined ? null : <p className={css.rowDesc}>{t(`manage.catalog.${catalog.source}`)}</p>}
                 </div>

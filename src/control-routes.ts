@@ -1,5 +1,5 @@
 import { SIDE_TOOL, sideToolEnabled } from './side-chat.ts'
-import { CLI_INSTALL_ROUTE, isCliHarness } from './cli-install-contract.ts'
+import { CLI_INSTALL_ROUTE, isCliHarness, type CliHarnessId, type CliInstallResult } from './cli-install-contract.ts'
 import type { CliInstaller } from './cli-install.ts'
 import { DOWNLOAD_SETTINGS_ROUTE, downloadSettingsRequest } from './download-settings.ts'
 import { UnsupportedSystemProxy, type createDownloadNetwork } from './public-download.ts'
@@ -18,7 +18,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingHttpHeaders } from 'node:http'
-import type { RuntimePathHarnessId } from './harness-ids.ts'
+import { EXTERNAL_HARNESS_IDS, isRuntimePathHarness, type RuntimePathHarnessId } from './harness-ids.ts'
 import { claudeRuntimeSchema, patchRuntimePaths, runtimePathExists } from './runtime-paths.ts'
 import { automaticReviewModel } from './review-model.ts'
 import type { HarnessId } from './contracts.ts'
@@ -142,6 +142,8 @@ interface ControlRouteOptions {
   readonly localHarnesses?: () => Promise<readonly HarnessId[]>
   /** Present only when Claude is configurable. Recheck availability without executing the selected file. */
   readonly refreshClaudeDiscovery?: () => Promise<void>
+  /** Re-resolve the saved CLI before returning the new engine list. Never execute the file here. */
+  readonly refreshRuntimeDiscovery?: (id: RuntimePathHarnessId) => Promise<void>
   readonly canSetRuntimePath?: (id: RuntimePathHarnessId) => boolean
   readonly modelInsightsRefreshHours?: number | false
   readonly network?: ReturnType<typeof createDownloadNetwork>
@@ -198,6 +200,16 @@ function json(response: RouteResponse, status: number, value: unknown): void {
     'cache-control': 'no-store',
   })
   response.end(JSON.stringify(value))
+}
+
+/** Keep each request below the Desktop proxy's idle timeout, even when a transfer takes minutes. */
+async function waitForInstall(result: Promise<CliInstallResult>) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([result, new Promise<undefined>(resolve => {
+      timer = setTimeout(() => resolve(undefined), 30_000)
+    })])
+  } finally { clearTimeout(timer) }
 }
 
 async function readBody(request: RouteRequest, maxBytes = Infinity): Promise<unknown> {
@@ -374,6 +386,8 @@ export function registerControlRoutes(
     },
   }))
   const cliInstaller = options?.cliInstaller
+  // Only an admitted, long-running install needs a continuation. Busy and expired requests cannot displace it.
+  const longInstalls = new Map<CliHarnessId, { ticket: string; result: Promise<CliInstallResult> }>()
   if (cliInstaller !== undefined) disposers.push(webServer.register({
     kind: 'exact', path: CLI_INSTALL_ROUTE,
     handler: async (request, response, peer) => {
@@ -394,15 +408,30 @@ export function registerControlRoutes(
       if (!isCliHarness(row.harness)
         || Object.keys(row).some(key => key !== 'harness' && key !== 'action' && key !== 'ticket')
         || !((row.action === 'plan' || row.action === 'pending') && row.ticket === undefined
-          || (row.action === 'install' || row.action === 'progress') && typeof row.ticket === 'string' && /^[\da-f-]{36}$/u.test(row.ticket))) {
+          || (row.action === 'install' || row.action === 'progress' || row.action === 'result') && typeof row.ticket === 'string' && /^[\da-f-]{36}$/u.test(row.ticket))) {
         json(response, 400, { error: 'Invalid install request' })
+        return
+      }
+      if ((row.action === 'install' || row.action === 'result') && typeof row.ticket === 'string') {
+        const { harness, ticket } = row
+        const previous = longInstalls.get(harness)
+        const result = row.action === 'install' ? cliInstaller.install(harness, ticket).catch((error): CliInstallResult => {
+          ctx.logger.debug('federated-harness: CLI install failed for %s: %s', harness, error)
+          return { status: 'install-failed' }
+        }) : previous?.ticket === ticket ? previous.result : undefined
+        if (!result) { json(response, 200, { status: 'expired' }); return }
+        const completed = await waitForInstall(result)
+        if (completed) json(response, 200, completed)
+        else {
+          if (row.action === 'install') longInstalls.set(harness, { ticket, result })
+          json(response, 202, { status: 'installing' })
+        }
         return
       }
       try {
         if (row.action === 'pending') json(response, 200, await cliInstaller.pending(row.harness))
         else if (row.action === 'plan') json(response, 200, await cliInstaller.plan(row.harness))
-        else if (typeof row.ticket === 'string') json(response, 200, row.action === 'progress'
-          ? cliInstaller.progress(row.harness, row.ticket) : await cliInstaller.install(row.harness, row.ticket))
+        else if (typeof row.ticket === 'string') json(response, 200, cliInstaller.progress(row.harness, row.ticket))
       } catch (error) {
         ctx.logger.debug('federated-harness: CLI install plan failed for %s: %s', row.harness, error)
         json(response, 503, { error: error instanceof UnsupportedSystemProxy ? 'unsupported-proxy' : 'Official CLI release could not be verified' })
@@ -602,6 +631,11 @@ export function registerControlRoutes(
           return
         }
         writeRemoteBridgeSettings(saved)
+        if (body.runtimePaths !== undefined) {
+          for (const id of EXTERNAL_HARNESS_IDS) {
+            if (isRuntimePathHarness(id) && runtimePaths?.[id] !== current.runtimePaths?.[id]) await options?.refreshRuntimeDiscovery?.(id)
+          }
+        }
         if (body.claudeRuntime !== undefined) await options?.refreshClaudeDiscovery?.()
         if (body.agentTeamMode !== undefined && agentTeamMode !== undefined && agentTeamMode !== 'manual') {
           const agents = (ctx as unknown as { get(key: string): unknown }).get('agents') as

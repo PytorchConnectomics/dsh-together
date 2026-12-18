@@ -90,11 +90,13 @@ Windows、macOS 和 Linux 按厂商提供的 x64、ARM64 构建匹配。托管�
 
 Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版本，网络或 HTTP 失败时改查带 npm 签名的 npmmirror 元数据。镜像可能滞后：首次安装请确认版本；若已有更高的托管版本，Together 会提示版本差异并保留当前版本。Windows 若只找到 `.cmd` 或 `.bat` 启动脚本，请指定原生 `.exe`，或选择托管版。
 
-确认安装后，若版本来自官方 npm，Together 会试下载同一版本的文件开头，优先用较快的源。npm 和 Antigravity 安装包按 SHA-512 校验，Kimi Code 按 SHA-256 校验；服务器支持时可并行分段下载，传输中断时在本次安装内续传。服务器不支持分段时改为整包下载。Cursor 使用厂商整包。安装时可查看速度、下载量和校验状态。
+确认安装后，若版本来自官方 npm，Together 会试下载同一版本的文件开头，优先用较快的源。npm 和 Antigravity 安装包按 SHA-512 校验，Kimi Code 按 SHA-256 校验；服务器支持时可并行分段下载，传输中断时在本次安装内续传。服务器不支持分段时改为整包下载。Cursor 使用厂商整包。安装时可查看速度、下载量和校验状态。下载时间较长时，保持面板打开即可。Together 会继续查询本次安装的结果，不会重复发起下载。
 
 向导的 **网络诊断** 分别检查 npm、npmmirror、GitHub、Cursor、Antigravity 和 Kimi Code。后三项检查厂商版本信息和安装包地址，不走 npm 镜像。厂商不可达时可复用已有组件或指定本地路径。下载源可达不代表账号已登录或模型可用。**高级设置** 提供自动识别、跟随系统、手动代理和直接连接。手动代理仅接受不含账号密码的 `http://主机:端口`。点击左上角的 **常规** 返回引擎列表，调整顺序、启停、运行路径和新对话记忆。
 
 自动识别模式下，Together 的公开下载优先沿用 DSH 的代理环境；未设置时尝试读取 macOS 或 Windows 当前用户的固定 HTTPS 代理及域名例外。不会执行 PAC 脚本或自行连接 SOCKS 服务；这类网络请手动指定 HTTP 代理。此设置不替代引擎自身的网络配置，也无法影响插件首次安装前的宿主下载。
+
+在本机的引擎设置中，打开 **运行组件 → 手动指定路径**，输入绝对路径。修改后点击 **检测并刷新**、点击 **保存路径** 或按回车，Together 都会先保存，等宿主确认后再检测新路径。保存失败时保留输入，不检测旧程序。新连接立即使用新路径，无需重启 DSH。清空路径并保存可恢复自动查找；Claude Code 请改选其他来源。若宿主配置已固定路径，请在该配置中修改。
 
 #### DSH (`dsh`)
 - 直接复用当前 DeepSeek Harness 宿主的模型、技能与工具链。
@@ -117,13 +119,14 @@ Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版�
 #### ZCode (`zcode`)
 - **无需独立 CLI**：安装 **ZCode 桌面客户端**后，可登录账号或配置个人 API 供应商。个人 API 供应商不要求登录 ZCode 账号。
 - **自动发现**：macOS 先查找 `/Applications` 和 `~/Applications`，再通过 Spotlight 查找且校验 ZCode 的发行方签名；Windows 查找标准路径和卸载注册表。Together 启动的是内置 `zcode.cjs` 核心，而不是桌面应用。
-- **自定义应用路径**：在 **设置 → 智能体引擎 → 常规 → 引擎配置 → ZCode**，macOS 桌面端可点 **选择应用**，也可直接输入 `.app` 或 `zcode.cjs` 的完整路径。保存并重启 DSH 生效。Spotlight 未索引该应用或应用未通过签名校验时，请手动指定路径。
+- **自定义应用路径**：在 **设置 → 智能体引擎 → 常规 → 引擎配置 → ZCode**，macOS 桌面端可点 **选择应用**，也可直接输入 `.app` 或 `zcode.cjs` 的完整路径。保存后，新任务使用新核心，运行中的任务仍由原核心完成。读取模型注册表不代表核心能启动。Spotlight 未索引该应用或应用未通过签名校验时，请手动指定路径。
 - **模型变更**：Together 读取 ZCode 配置中的个人供应商，并从 ZCode 内置注册表补充模型信息。向已有 API 供应商添加模型后，刷新模型选择器即可。ZCode 4.0 的运行进程会重载注册表，无需重启 DSH。
 - **模型与套餐发现**：自动读取桌面端已配置的个人供应商模型（`provider/model`）以及已认证的官方个人 GLM Coding Plan 套餐模型（体验套餐因静态密钥限制仍仅限原桌面端使用）。
 
 #### 六大 ACP 引擎 (`copilot` / `opencode` / `antigravity` / `cursor` / `grok` / `kimi`)
 - **运行组件**：Cursor 和 Antigravity 需要各自的官方命令行组件（`agent` / `agy`），仅安装桌面 IDE 不够。可在设置里自动准备，再按厂商要求完成外部配置。
-- **自动检测与手动路径**：优先复用已有组件。Windows、macOS 还检查用户的 `.local/bin`，OpenCode 另查 `.opencode/bin`。自动准备可用时，手动路径默认折叠。若需指定已有安装，在「运行组件 → 手动指定路径」保存绝对路径，按提示重启 DSH。
+- **自动检测与手动路径**：优先复用已有组件。Windows、macOS 还检查用户的 `.local/bin`，OpenCode 另查 `.opencode/bin`。自动准备可用时，手动路径默认折叠。
+- **Windows 上的 Antigravity**：进入「管理引擎和路径 → Antigravity」，在 Desktop 中选择 `agy.exe` 或手动填写它的绝对路径，不要选桌面程序 `Antigravity.exe`。如果宿主配置已指定路径，请在配置中修改 `antigravity.binaryPath`。
 - **各 ACP 引擎专属细节**：
   - **Cursor (`agent acp`)**：在 Windows 上除原生 `.exe` 外，还专门支持官方安装器生成的 `agent.cmd` 与 `cursor-agent.cmd`——插件会自动定位并直接调用安装包内的 `node.exe` 与 `index.js`，无需手工拆解脚本。
   - **GitHub Copilot (`copilot --acp --stdio`)**：每轮自动分配带随机鉴权令牌的本地回环 HTTP 端点来桥接共享的 DSH MCP 工具，轮次结束立即销毁。
@@ -135,7 +138,7 @@ Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版�
 <a id="kimi-code"></a>
 #### Kimi Code (`kimi acp`)
 
-1. 在「快速接入」选择 **Kimi Code**，点击「检测并刷新」。Together 会检查 `PATH` 和用户目录下的 `.kimi-code/bin`，也可以手动指定 `kimi` 或 `kimi.exe` 的绝对路径。Windows 需要 [Git for Windows](https://github.com/MoonshotAI/kimi-code#install) 提供 Git Bash。
+1. 在「快速接入」选择 **Kimi Code**，点击「检测并刷新」。Together 会检查 `PATH` 和用户目录下的 `.kimi-code/bin`，也可以手动指定 `kimi` 或 `kimi.exe` 的绝对路径。Windows 需要 [Git for Windows](https://github.com/MoonshotAI/kimi-code#install) 提供 Git Bash。如果启动 Desktop 后才安装 Git，Together 会从 Windows 保存的系统和用户 `Path` 查找 Git，仅为 Kimi 子进程补入包含 `git.exe` 且能找到配套 `bin/bash.exe` 的 Git 目录。若 Profile 设置了 `kimi.env.PATH`，请自行在其中包含 Git 的 `cmd` 或 `bin` 目录。
 2. 尚未安装时可选择「自动准备组件」。Together 从 Kimi 官方下载源获取 macOS、Windows 或 Linux（glibc）的 x64 / ARM64 可执行文件，按版本清单校验 SHA-256，不运行安装脚本。
 3. 在终端启动检测到的 `kimi`，输入 `/login` 登录或配置自己的模型，再回到 Together 刷新。通过聊天框的模型选择器或 `/harness kimi` 切换引擎。
 
@@ -442,6 +445,8 @@ plugins:
   - **A**：外部引擎报告本轮中断且 DSH 未发起取消时，会话记录 `FEDERATED_HARNESS_INTERRUPTED`。该错误码不代表某种具体原因，也不会触发 DSH 原生模型请求重试。
 - **Q：我已经安装了 Cursor / Antigravity 桌面版，为什么引擎列表里看不到或提示未安装？**
   - **A**：在「运行组件」自动准备 `agent`（Cursor）或 `agy`（Antigravity），按厂商要求配置账号，再点击「检测并刷新」。桌面 IDE 不能替代对应的 CLI。
+- **Q：为什么 ACP 引擎有版本号却没有模型？**
+  - **A**：版本号不能证明程序支持 ACP。先核对界面显示的实际路径，再点「检测并刷新」。只有本次检测从所选组件读到非空的原生模型列表，快速接入才会显示「可复用」。缓存和备用列表不算。报错会区分启动程序、初始化 ACP（`initialize`）、创建会话（`session/new`）和读取模型。Cursor 优先用 `cursor/list_available_models` 直接读模型。需要登录时会单独提示。
 - **Q：为什么 ZCode 找不到命令行工具？**
   - **A**：ZCode 没有独立 CLI，插件直接复用 **ZCode 桌面客户端**内置的运行时。见 [ZCode 配置](#zcode-zcode)。
 - **Q：Windows 上配置了 `codex` 但启动报错？**

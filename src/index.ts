@@ -575,35 +575,29 @@ function resolveConfig(config: Config): ResolvedConfig {
  * @param config Harness selection, handoff, and product settings.
  */
 export function apply(ctx: Context, config: Config = {}): void {
-  const profile = resolveConfig(config)
+  const resolved = resolveConfig(config)
   const canSetRuntimePath = (id: RuntimePathHarnessId): boolean => {
-    if (id === 'codex') return profile.codex.enabled && profile.codex.provider.launchMode === 'system' && profile.codex.provider.binaryPath === undefined
-    if (id === 'zcode') return profile.zcode.enabled && profile.zcode.provider.binary === undefined
-    return profile.acp[id].enabled && profile.acp[id].provider.binaryPath === undefined
+    if (id === 'codex') return resolved.codex.enabled && resolved.codex.provider.launchMode === 'system' && resolved.codex.provider.binaryPath === undefined
+    if (id === 'zcode') return resolved.zcode.enabled && resolved.zcode.provider.binary === undefined
+    return resolved.acp[id].enabled && resolved.acp[id].provider.binaryPath === undefined
   }
-  const savedPaths = readSavedRuntimePaths()
-  const compatibility = profile.codex.enabled && profile.codex.provider.launchMode === 'bundled' && profile.codex.provider.binaryPath === undefined
-  const userPath = (id: RuntimePathHarnessId) => canSetRuntimePath(id) ? savedPaths[id] : undefined
+  const compatibility = resolved.codex.enabled && resolved.codex.provider.launchMode === 'bundled' && resolved.codex.provider.binaryPath === undefined
+  const userPath = (id: RuntimePathHarnessId) => canSetRuntimePath(id) ? readSavedRuntimePaths()[id] : undefined
   const pathPolicy = (id: RuntimePathHarnessId): Pick<LoadedHarnessPolicy, 'runtimePathEditable' | 'appliedRuntimePath' | 'cliInstallEnabled'> => {
     const path = userPath(id)
-    return { runtimePathEditable: canSetRuntimePath(id),
-      cliInstallEnabled: profile.cliInstallTimeoutMs !== false && id !== 'zcode' && (canSetRuntimePath(id) || (id === 'codex' && compatibility)) && path === undefined, ...(path === undefined ? {} : { appliedRuntimePath: path }) }
+    const editable = canSetRuntimePath(id)
+    return {
+      runtimePathEditable: editable,
+      cliInstallEnabled: resolved.cliInstallTimeoutMs !== false && id !== 'zcode'
+        && (editable || (id === 'codex' && compatibility)) && path === undefined,
+      ...(path === undefined ? {} : { appliedRuntimePath: path }),
+    }
   }
-  const codexPath = userPath('codex')
-  const zcodePath = userPath('zcode')
-  const acpWithPath = (id: AcpHarnessId) => {
-    const binaryPath = userPath(id)
-    const adapter = profile.acp[id]
-    return binaryPath === undefined ? adapter : { ...adapter, provider: { ...adapter.provider, binaryPath } }
-  }
-  const resolved = {
-    ...profile,
-    codex: codexPath === undefined ? profile.codex : { ...profile.codex, provider: { ...profile.codex.provider, binaryPath: codexPath } },
-    zcode: zcodePath === undefined ? profile.zcode : { ...profile.zcode, provider: { ...profile.zcode.provider, binary: zcodePath } },
-    acp: {
-      copilot: acpWithPath('copilot'), opencode: acpWithPath('opencode'), antigravity: acpWithPath('antigravity'),
-      cursor: acpWithPath('cursor'), grok: acpWithPath('grok'), kimi: acpWithPath('kimi'),
-    },
+  const runtimeKey = (id: ExternalHarnessId) => {
+    if (id === 'claude') return JSON.stringify(readSavedClaudeRuntime())
+    if (id === 'codex') return resolved.codex.provider.binaryPath ?? userPath(id) ?? resolved.codex.provider.launchMode
+    if (id === 'zcode') return resolved.zcode.provider.binary ?? userPath(id)
+    return resolved.acp[id].provider.binaryPath ?? userPath(id)
   }
   // The notes files (native tools, the panel route, the handoff injection)
   // resolve from one root so every channel reads and writes the same files.
@@ -639,7 +633,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   const catalog = new HarnessCatalog(join(federatedRoot(), 'model-catalogs'), (error) => {
     ctx.logger.warn('federated-harness: model catalog cache: %s', String(error))
-  })
+  }, runtimeKey)
   const quotaStore = new NativeQuotaStore(join(federatedRoot(), 'native-quota.json'), (error) => {
     ctx.logger.warn('federated-harness: native quota cache: %s', String(error))
   })
@@ -676,12 +670,14 @@ export function apply(ctx: Context, config: Config = {}): void {
     else detected.delete(id)
     detectedHarnesses = [...detected]
   }
-  let claudeInspection = 0
-  const refreshClaudeDiscovery = async () => {
-    const inspection = ++claudeInspection
-    const provider = runtime.provider('claude')
+  const inspections = new Map<ExternalHarnessId, number>()
+  const refreshDiscovery = async (id: ExternalHarnessId) => {
+    const inspection = (inspections.get(id) ?? 0) + 1
+    inspections.set(id, inspection)
+    if (id === 'zcode') retryZcodeRegistration?.()
+    const provider = runtime.provider(id)
     const found = await discoverLocalHarnesses(provider ? [provider] : [])
-    if (inspection === claudeInspection) await recordDiscovery('claude', found.includes('claude'))
+    if (inspection === inspections.get(id)) await recordDiscovery(id, found.includes(id))
   }
   let retryZcodeRegistration: (() => void) | undefined
   const probeConfig = (id: CliHarnessId) => id === 'codex'
@@ -703,14 +699,14 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
     allowed: id => resolved.cliInstallTimeoutMs !== false && probeContext !== undefined
       && (id === 'claude' ? claudeEnabled && readSavedClaudeRuntime().source === 'managed'
-        : (id === 'codex' && compatibility) || (canSetRuntimePath(id) && savedPaths[id] === undefined && readSavedRuntimePaths()[id] === undefined)),
+        : (id === 'codex' && compatibility) || (canSetRuntimePath(id) && userPath(id) === undefined)),
     async verify(id, executable, version, signal) {
       const owner = probeContext
       return owner === undefined ? 'protocol-failed' : verifyCli(owner, probeConfig(id), executable, version, signal)
     },
     logger: (id, error) => { ctx.logger.debug('federated-harness: %s CLI installation: %s', id, error) },
     async onActivated(id) {
-      if (id === 'claude') await refreshClaudeDiscovery()
+      if (id === 'claude' || id === 'antigravity') await refreshDiscovery(id)
       else await recordDiscovery(id, true)
     },
   })
@@ -972,7 +968,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.inject(['webServer'], (routeCtx) => {
     const disposers = registerControlRoutes(routeCtx, autoApprove, {
       federatedRoot: notesRoot, localHarnesses, canSetRuntimePath,
-      ...(claudeEnabled ? { refreshClaudeDiscovery } : {}),
+      ...(claudeEnabled ? { refreshClaudeDiscovery: () => refreshDiscovery('claude') } : {}),
+      refreshRuntimeDiscovery: refreshDiscovery,
       modelInsightsRefreshHours: resolved.modelInsightsRefreshHours,
       network,
       checkPluginUpdate: () => checkPluginUpdate(resolved.pluginUpdateTimeoutMs, network.fetcher),
@@ -991,11 +988,13 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   ctx.inject(['typert'], (remoteCtx) => {
     new FederatedHarnessCatalogService(remoteCtx, runtime, catalog, {
-      codex: {
-        ...pathPolicy('codex'),
-        profileEnabled: resolved.codex.enabled,
-        enabledAtLoad: codexEnabled,
-        ...(resolved.codex.provider.model === undefined ? {} : { profileModel: resolved.codex.provider.model }),
+      get codex() {
+        return {
+          ...pathPolicy('codex'),
+          profileEnabled: resolved.codex.enabled,
+          enabledAtLoad: codexEnabled,
+          ...(resolved.codex.provider.model === undefined ? {} : { profileModel: resolved.codex.provider.model }),
+        }
       },
       claude: {
         runtimePathEditable: claudeEnabled,
@@ -1004,14 +1003,15 @@ export function apply(ctx: Context, config: Config = {}): void {
         enabledAtLoad: claudeEnabled,
         ...(resolved.claude.provider.model === undefined ? {} : { profileModel: resolved.claude.provider.model }),
       },
-      zcode: { ...pathPolicy('zcode'), profileEnabled: resolved.zcode.enabled, enabledAtLoad: zcodeEnabled },
-      copilot: acpPolicy('copilot'),
-      opencode: acpPolicy('opencode'),
-      antigravity: acpPolicy('antigravity'),
-      cursor: acpPolicy('cursor'),
-      grok: acpPolicy('grok'),
-      kimi: acpPolicy('kimi'),
+      get zcode() { return { ...pathPolicy('zcode'), profileEnabled: resolved.zcode.enabled, enabledAtLoad: zcodeEnabled } },
+      get copilot() { return acpPolicy('copilot') },
+      get opencode() { return acpPolicy('opencode') },
+      get antigravity() { return acpPolicy('antigravity') },
+      get cursor() { return acpPolicy('cursor') },
+      get grok() { return acpPolicy('grok') },
+      get kimi() { return acpPolicy('kimi') },
     }, {
+      runtimeKey,
       retryRegistration: id => { if (id === 'zcode') retryZcodeRegistration?.() },
       record: recordDiscovery,
     })
@@ -1047,6 +1047,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         providerCtx,
         resolved.codex.provider,
         () => cliInstaller.selected('codex'),
+        () => userPath('codex'),
       )
       provider.persistQuota(quotaStore.slot(provider.info.id))
       providerCtx.federatedHarness.register(provider)
@@ -1066,10 +1067,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (zcodeEnabled) {
       const registerZcode = () => {
         if (runtime.provider('zcode') !== undefined) return
+        const zcodePath = userPath('zcode')
         if (zcodePath !== undefined && !runtimePathExists('zcode', zcodePath)) return
-        const launch = probeZcodeLaunch(resolved.zcode.provider)
+        const launch = probeZcodeLaunch(zcodePath === undefined ? resolved.zcode.provider : { binary: zcodePath })
         if (launch === undefined) return
-        const provider = new ZcodeManagedProvider(providerCtx, resolved.zcode.provider, launch)
+        const provider = new ZcodeManagedProvider(providerCtx, resolved.zcode.provider, launch, () => userPath('zcode'))
         provider.persistQuota(quotaStore.slot(provider.info.id))
         providerCtx.federatedHarness.register(provider)
         return provider
@@ -1088,7 +1090,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
     for (const product of enabledAcp) {
       const provider = new AcpManagedProvider(providerCtx, product, resolved.acp[product.id].provider,
-        () => cliInstaller.selected(product.id))
+        () => cliInstaller.selected(product.id), () => userPath(product.id))
       provider.persistQuota(quotaStore.slot(provider.info.id))
       providerCtx.federatedHarness.register(provider)
       providers.push(provider)

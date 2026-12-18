@@ -255,6 +255,74 @@ describe('real Loader composition', () => {
     })
   })
 
+  it('keeps a legacy Antigravity desktop pin visible and applies the corrected and cleared path without reloading', async () => {
+    const ctx = await boot(['    antigravity:', '      env:', '        PATH: ""'], undefined, async home => {
+      const desktop = join(home, 'Antigravity.exe')
+      await writeFile(desktop, '', { mode: 0o700 })
+      writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: { antigravity: desktop } })
+    })
+    await ctx.plugin(TypertRegistry)
+    const remote = ctx.get(REMOTE_NAMESPACE)
+    if (!(remote instanceof FederatedHarnessCatalogService)) throw new Error('missing Harness diagnostics service')
+    const desktop = join(root!, 'Antigravity.exe')
+    const agy = join(root!, 'agy.exe')
+    await writeFile(agy, '', { mode: 0o700 })
+    await expect(remote.runtimeStatus('antigravity', false)).resolves.toMatchObject({
+      appliedRuntimePath: desktop, runtime: { status: 'unavailable', executable: desktop },
+    })
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: { antigravity: agy } })
+    await expect(remote.runtimeStatus('antigravity', false)).resolves.toMatchObject({
+      appliedRuntimePath: agy, cliInstallEnabled: false, runtime: { status: 'resolved', executable: agy, source: 'explicit' },
+    })
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: {} })
+    const cleared = await remote.runtimeStatus('antigravity', false)
+    expect(cleared.appliedRuntimePath).toBeUndefined()
+    expect(cleared.cliInstallEnabled).toBe(true)
+    expect(cleared.runtime?.executable).not.toBe(agy)
+  })
+
+  it('keeps a Profile-pinned Antigravity path authoritative over saved CLI overrides', async () => {
+    const desktop = join(tmpdir(), 'Antigravity.exe')
+    const ctx = await boot(['    antigravity:', `      binaryPath: ${JSON.stringify(desktop)}`], undefined, async home => {
+      const cli = join(home, 'agy.exe')
+      await writeFile(cli, '', { mode: 0o700 })
+      writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: { antigravity: cli } })
+    })
+    await ctx.plugin(TypertRegistry)
+    const remote = ctx.get(REMOTE_NAMESPACE)
+    if (!(remote instanceof FederatedHarnessCatalogService)) throw new Error('missing Harness diagnostics service')
+    await expect(remote.runtimeStatus('antigravity', true)).resolves.toMatchObject({
+      runtimePathEditable: false, cliInstallEnabled: false, runtime: { status: 'unavailable', executable: desktop },
+    })
+  })
+
+  it('switches and clears editable CLI paths on the same registered providers', async () => {
+    const ids = ['codex', 'opencode', 'antigravity', 'copilot', 'cursor', 'grok', 'kimi'] as const
+    const paths = (path: string) => Object.fromEntries(ids.map(id => [id, path]))
+    const ctx = await boot(['    codex:', '      launchMode: system'], undefined, async home => {
+      const first = join(home, 'first.exe')
+      await writeFile(first, '', { mode: 0o700 })
+      writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: paths(first) })
+    })
+    await ctx.plugin(TypertRegistry)
+    const remote = ctx.get(REMOTE_NAMESPACE)
+    if (!(remote instanceof FederatedHarnessCatalogService)) throw new Error('missing Harness diagnostics service')
+    const providers = ids.map(id => ctx.federatedHarness.provider(id)!)
+    const updated = join(root!, 'new cli.exe')
+    await writeFile(updated, '', { mode: 0o700 })
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: paths(updated) })
+    for (const provider of providers) {
+      await expect(provider.inspectRuntime?.(false)).resolves.toMatchObject({ executable: updated })
+      await expect(remote.runtimeStatus(provider.info.id, false)).resolves.toMatchObject({ appliedRuntimePath: updated, cliInstallEnabled: false })
+    }
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: {} })
+    for (const id of ids) {
+      const status = await remote.runtimeStatus(id, false)
+      expect(status.appliedRuntimePath).toBeUndefined()
+      expect(status.runtime?.executable).not.toBe(updated)
+    }
+  })
+
   it('registers a newly installed ZCode core on a manual runtime check without restarting', async () => {
     const findCore = vi.spyOn(zcodeProvider, 'probeZcodeLaunch').mockReturnValueOnce(undefined)
     const ctx = await boot(['    handoffRoot: .federated'])
@@ -273,6 +341,12 @@ describe('real Loader composition', () => {
     expect(findCore).toHaveBeenCalledTimes(2)
     await expect(remote.runtimeStatus('zcode', true)).resolves.toMatchObject({ registered: true })
     expect(findCore).toHaveBeenCalledTimes(2)
+    const manual = join(root!, 'another core.cjs')
+    await writeFile(manual, '')
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: { zcode: manual } })
+    await expect(remote.runtimeStatus('zcode', true)).resolves.toMatchObject({ appliedRuntimePath: manual, runtime: { executable: manual } })
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', runtimePaths: {} })
+    await expect(remote.runtimeStatus('zcode', true)).resolves.toMatchObject({ runtime: { executable: core, source: 'env' } })
     const session = testSession(root!, 'loader-redetection')
     await expect(ctx.commands.execute(testAgent(ctx, session), '/harness zcode', [], new AbortController().signal))
       .resolves.toMatchObject({ result: { kind: 'success', text: expect.stringContaining('Current Harness: zcode') } })

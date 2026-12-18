@@ -8,15 +8,28 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { IconRefreshOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { isAntigravityDesktop } from '../antigravity-path.ts'
 import type { ClaudeRuntime } from '../runtime-paths.ts'
 import type { ExternalHarnessId, HarnessRuntimeDetails } from '../contracts.ts'
-import type { FederatedRuntimeStatus } from '../invocations.ts'
+import type { FederatedModelsResult, FederatedRuntimeStatus } from '../invocations.ts'
 import { GLYPH_CHEVRON } from './glyphs.ts'
 import { Mark } from './Mark.tsx'
 import css from './RuntimeComponent.module.css'
 import rows from './SettingsRows.module.css'
 
 type T = PropsLocale<'federatedHarness'>['t']
+
+/** Keep native diagnostics out of both settings views. */
+export function modelCheckMessage(code: FederatedModelsResult['errorCode']) {
+  switch (code) {
+    case 'authentication-required': return 'manage.modelsAuthRequired'
+    case 'acp-launch': return 'manage.acpLaunchFailed'
+    case 'acp-initialize': return 'manage.acpInitializeFailed'
+    case 'acp-session': return 'manage.acpSessionFailed'
+    case 'acp-models': return 'manage.acpModelsFailed'
+    default: return 'manage.modelsError'
+  }
+}
 
 /** @param id Detected external engine. @returns Its account setup instructions for both settings views. */
 export function runtimeAccountHint(id: ExternalHarnessId) {
@@ -108,54 +121,53 @@ interface EditorProps {
   readonly id: string
   readonly label: string
   readonly saved: string
-  readonly applied: string
-  readonly kind: 'zcode' | 'cursor' | 'cli' | 'claude'
+  readonly kind: 'zcode' | 'cursor' | 'cli' | 'claude' | 'antigravity'
+  /** The external detection button and the editor submit the same draft. */
+  readonly edit: { value: string; submitted: boolean; change: (value: string) => void }
   readonly disabled: boolean
   readonly failed: boolean
   readonly save: (path: string) => void
 }
 
-function RuntimePathEditor({ t, id, label, saved, applied, kind, disabled, failed, save }: EditorProps) {
+function RuntimePathEditor({ t, id, label, saved, kind, disabled, failed, save, edit: draft }: EditorProps) {
   const picker = useRef<HTMLInputElement>(null)
-  const [draft, setDraft] = useState(saved)
-  const [submitted, setSubmitted] = useState(false)
+  const { change } = draft
   const macApp = kind === 'zcode' && document.documentElement.dataset.platform === 'darwin'
-  const localPaths = macApp ? (window as Window & { __DSH_HOST_PATHS__?: { pathFor(file: File): string } }).__DSH_HOST_PATHS__ : undefined
-  const value = draft.trim()
-  const invalid = failed && submitted && value !== saved
-  const canSave = !disabled && value !== saved && (kind !== 'claude' || value !== '')
+  const windowsCli = kind === 'antigravity' && document.documentElement.dataset.platform === 'win32'
+  const localPaths = macApp || windowsCli ? (window as Window & { __DSH_HOST_PATHS__?: { pathFor(file: File): string } }).__DSH_HOST_PATHS__ : undefined
+  const value = draft.value.trim()
+  const desktop = kind === 'antigravity' && isAntigravityDesktop(value)
+  const invalid = desktop || (failed && draft.submitted && value !== saved)
+  const canSave = !disabled && !desktop && value !== saved && (kind !== 'claude' || value !== '')
   const submit = () => {
     if (!canSave) return
-    setSubmitted(true)
     save(value)
   }
   return <div className={css.pathEditor} id={id}>
     <div className={css.pathControls}>
-      <input type="text" className={`${rows.plate} ${css.pathInput}`} value={draft}
+      <input type="text" className={`${rows.plate} ${css.pathInput}`} value={draft.value}
         autoComplete="off" spellCheck={false} aria-label={label} aria-describedby={`${id}-hint`}
         placeholder={t(kind === 'claude' ? 'manage.claudePath' : 'manage.runtimePathAuto')} disabled={disabled} aria-invalid={invalid || undefined}
-        onChange={event => { setDraft(event.currentTarget.value); setSubmitted(false) }}
+        onChange={event => change(event.currentTarget.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submit() }
         }} />
       {localPaths !== undefined && <>
-        <input ref={picker} type="file" hidden accept=".app,.cjs" onChange={event => {
+        <input ref={picker} type="file" hidden accept={windowsCli ? '.exe' : '.app,.cjs'} onChange={event => {
           const file = event.currentTarget.files?.[0]
           event.currentTarget.value = ''
           if (file === undefined) return
           const chosen = localPaths.pathFor(file)
           if (chosen === '') return
-          setDraft(chosen)
-          setSubmitted(false)
+          change(chosen)
         }} />
         <button type="button" className={rows.textButton} disabled={disabled}
-          onClick={() => picker.current?.click()}>{t('manage.runtimePathChooseApp')}</button>
+          onClick={() => picker.current?.click()}>{t(windowsCli ? 'manage.chooseAgy' : 'manage.runtimePathChooseApp')}</button>
       </>}
       <button type="button" className={rows.textButton} disabled={!canSave} onClick={submit}>{t('manage.runtimePathSave')}</button>
     </div>
-    <p id={`${id}-hint`} className={css.note}>{t(macApp ? 'manage.runtimePathAppHint' : kind === 'zcode' ? 'manage.runtimePathCoreHint' : kind === 'cursor' ? 'manage.runtimePathCursorHint' : 'manage.runtimePathCliHint')}</p>
-    {invalid ? <p className={css.note} data-tone="error" role="alert">{t('manage.runtimePathError')}</p> : null}
-    {saved !== applied ? <p className={css.note} role="status">{t('manage.runtimePathRestart')}</p> : null}
+    <p id={`${id}-hint`} className={css.note}>{t(macApp ? 'manage.runtimePathAppHint' : kind === 'zcode' ? 'manage.runtimePathCoreHint' : kind === 'cursor' ? 'manage.runtimePathCursorHint' : kind === 'antigravity' ? 'manage.agyPathHint' : 'manage.runtimePathCliHint')}</p>
+    {invalid ? <p className={css.note} data-tone="error" role="alert">{t(desktop ? 'manage.agyDesktop' : 'manage.runtimePathError')}</p> : null}
   </div>
 }
 
@@ -165,7 +177,7 @@ interface PathEntryProps extends Omit<EditorProps, 'id'> {
 }
 
 /**
- * @param props - Localized copy, the saved and applied paths, the Harness kind and the save handler.
+ * @param props - Localized copy, the saved path and draft, the Harness kind and the save handler.
  * @returns A disclosure row that reveals the manual runtime path editor.
  */
 export function RuntimePathEntry({ attention, ...editor }: PathEntryProps) {
@@ -186,7 +198,9 @@ export function RuntimePathEntry({ attention, ...editor }: PathEntryProps) {
 }
 
 /** Save a custom source only when its path is submitted; choosing a preset replaces both fields. */
-export function ClaudeRuntimeControl({ t, saved, canInstall, missingSdk, wrapper, disabled, failed, save }: {
+export function ClaudeRuntimeControl({ t, saved, canInstall, missingSdk, wrapper, disabled, failed, save, edit, editing }: {
+  readonly edit: EditorProps['edit']
+  readonly editing: boolean
   readonly wrapper?: boolean
   readonly canInstall: boolean
   readonly missingSdk: boolean
@@ -197,7 +211,6 @@ export function ClaudeRuntimeControl({ t, saved, canInstall, missingSdk, wrapper
   readonly save: (selection: ClaudeRuntime) => void
 }) {
   const id = useId()
-  const [editing, setEditing] = useState(false)
   const source = editing ? 'custom' : saved?.source ?? 'sdk'
   const path = saved?.source === 'custom' ? saved.path : ''
   return <div className={css.subrow}>
@@ -206,7 +219,7 @@ export function ClaudeRuntimeControl({ t, saved, canInstall, missingSdk, wrapper
       <select id={id} className={`${rows.plate} ${rows.select}`} value={source} disabled={disabled}
         onChange={event => {
           const next = event.currentTarget.value
-          setEditing(next === 'custom')
+          if (next === 'custom') edit.change(path)
           if (next === 'sdk' || next === 'managed' || next === 'system') save({ source: next })
         }}>
         {(['sdk', 'system', 'managed', 'custom'] as const).map(option =>
@@ -221,6 +234,6 @@ export function ClaudeRuntimeControl({ t, saved, canInstall, missingSdk, wrapper
     {source === 'system' && wrapper && canInstall && <button type="button" className={rows.textButton} disabled={disabled}
       onClick={() => save({ source: 'managed' })}>{t('manage.claudeUseManaged')}</button>}
     {source === 'custom' ? <RuntimePathEditor key={path} id={`${id}-editor`} label={t('manage.claudePath')} kind="claude"
-      t={t} saved={path} applied={path} failed={failed} disabled={disabled} save={value => save({ source: 'custom', path: value })} /> : null}
+      t={t} saved={path} edit={edit} failed={failed} disabled={disabled} save={value => save({ source: 'custom', path: value })} /> : null}
   </div>
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -173,6 +173,70 @@ describe('HarnessCatalog', () => {
       await new HarnessCatalog(root).models('kimi', async () => models, [])
       const probe = vi.fn(async () => [])
       expect(await new HarnessCatalog(root).models('kimi', probe, [])).toMatchObject({ models, needsRefresh: true })
+      expect(probe).not.toHaveBeenCalled()
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it.each(['antigravity', 'codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'grok', 'kimi'] as const)(
+    'isolates %s memory, in-flight probes and disk snapshots by CLI path', async id => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-agy-catalog-'))
+    let path: string | undefined = 'C:/first/agy.exe'
+    const open = () => new HarnessCatalog(root, undefined, () => path)
+    const host = open()
+    const old = [{ id: 'old', name: 'Previous' }]
+    const fresh = [{ id: 'new', name: 'Current' }]
+    const delayed = Promise.withResolvers<readonly HarnessModelInfo[]>()
+    const entered = Promise.withResolvers<void>()
+    try {
+      await host.models(id, async () => old, [])
+      const pending = host.models(id, () => { entered.resolve(); return delayed.promise }, [], { refresh: true })
+      await entered.promise
+      path = 'D:/new CLI/agy.exe'
+      expect(host.peek(id)).toBeUndefined()
+      const probe = vi.fn(async () => fresh)
+      await expect(host.models(id, probe, [], { refresh: true })).resolves.toMatchObject({ models: fresh })
+      delayed.resolve(old)
+      await expect(pending).rejects.toThrow('Runtime path changed')
+      expect(host.peek(id)?.models).toEqual(fresh)
+      expect(await open().models(id, probe, [])).toMatchObject({ models: fresh, needsRefresh: true })
+      expect(probe).toHaveBeenCalledOnce()
+      path = undefined
+      expect(host.peek(id)).toBeUndefined()
+      expect(await host.models(id, async () => old, [])).toMatchObject({ models: old })
+    } finally {
+      delayed.resolve(old)
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it.each(['codex', 'claude'] as const)('forgets all %s CLI snapshots on account switch, but no other files', async id => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-forget-catalog-'))
+    const other = id === 'codex' ? 'claude' : 'codex'
+    const probe = async () => [{ id: 'saved', name: 'Saved' }]
+    let path: string | undefined
+    const host = new HarnessCatalog(root, undefined, () => path)
+    try {
+      await writeFile(join(root, `${id}-notes.json`), '{}')
+      await new HarnessCatalog(root).models(id, probe, [])
+      await host.models(other, probe, [])
+      for (path of [undefined, '/first', '/second']) await host.models(id, probe, [])
+      expect(await readdir(root)).toHaveLength(6)
+      await host.forget(id)
+      expect(host.peek(id)).toBeUndefined()
+      expect((await readdir(root)).sort()).toEqual([`${id}-notes.json`, `${other}-auto.json`].sort())
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('discards a disk snapshot when the Antigravity CLI changes during restoration', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-agy-restore-'))
+    let path = 'C:/first/agy.exe'
+    const open = () => new HarnessCatalog(root, undefined, () => path)
+    try {
+      await open().models('antigravity', async () => [{ id: 'old', name: 'Old' }], [])
+      const probe = vi.fn(async () => [])
+      const pending = open().models('antigravity', probe, [])
+      path = 'D:/second/agy.exe'
+      await expect(pending).rejects.toThrow('Runtime path changed')
       expect(probe).not.toHaveBeenCalled()
     } finally { await rm(root, { recursive: true, force: true }) }
   })

@@ -9,6 +9,7 @@ import { parseNativeQuota } from './native-quota.ts'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type { ExternalHarnessId, HarnessModelInfo, HarnessRuntimeDetails, HarnessProviderInfo, InstructionDeliveryChannel } from './contracts.ts'
 import { isExternalHarness } from './harness-ids.ts'
+import type { AcpProbeError } from './providers/acp-connection.ts'
 import { parseMemberActivityRows, type MemberActivitySnapshot } from './team-activity.ts'
 
 /** A local diagnostic for a submitted message, native instruction, or rule file. */
@@ -86,7 +87,7 @@ export interface FederatedModelsResult {
   readonly source?: 'native' | 'profile'
   readonly fetchedAt?: string
   readonly needsRefresh?: true
-  readonly errorCode?: 'authentication-required'
+  readonly errorCode?: 'authentication-required' | AcpProbeError['errorCode']
   readonly error?: string
 }
 

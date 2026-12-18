@@ -9,7 +9,7 @@ export type ModelAvailability = Readonly<Partial<Record<HarnessId, Readonly<Reco
 export interface SelectionAvailability {
   readonly disabled?: Readonly<Record<string, boolean>>
   readonly modelAvailability?: ModelAvailability
-  /** Host startup discovery; undefined when no detection has been published. */
+  /** Local components found by the Host, independent of protocol or account checks. */
   readonly detectedHarnesses?: readonly HarnessId[]
 }
 

@@ -16,6 +16,7 @@ const planSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('install'), version: z.string(), channel: z.string(), ticket: z.uuid(), url: officialUrl }),
 ])
 const resultSchema = z.object({ status: z.enum(['ready', 'install-failed', 'timeout', 'older', 'integrity', 'download-failed', 'version-failed', 'protocol-failed', 'authentication-required', 'expired', 'busy']), version: z.string().optional() })
+const installResponse = z.union([resultSchema, z.object({ status: z.literal('installing') })])
 const progressSchema = z.object({ phase: z.enum(['downloading', 'retrying', 'verifying']), received: z.int().nonnegative(), total: z.int().positive().optional(), mirror: z.boolean() })
 
 /** Dot tone of each outcome: only a verified install is done; a busy or expired confirmation and a sign-in prompt are retryable warnings. */
@@ -37,7 +38,7 @@ const RESULT_TONE: Record<CliInstallResult['status'] | PlanFailure, Extract<Stat
   'protocol-failed': 'error',
 }
 
-async function post(harness: CliHarnessId, request: { action: 'plan' | 'pending' } | { action: 'install' | 'progress'; ticket: string }, signal?: AbortSignal): Promise<unknown> {
+async function post(harness: CliHarnessId, request: { action: 'plan' | 'pending' } | { action: 'install' | 'progress' | 'result'; ticket: string }, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(CLI_INSTALL_ROUTE, {
     method: 'POST', credentials: 'same-origin', ...(signal && { signal }), headers: {
       'content-type': 'application/json',
@@ -99,6 +100,7 @@ export function CliInstallControl({ id, t, disabled, missing, quick, onReady }: 
   const [busy, setBusy] = useState<'planning' | 'installing' | 'checking'>()
   const pending = useRef(false)
   const interacted = useRef(false)
+  const waiter = useRef<AbortController | undefined>(undefined)
   const [resume, setResume] = useState<string>()
   useEffect(() => {
     let current = true
@@ -106,7 +108,7 @@ export function CliInstallControl({ id, t, disabled, missing, quick, onReady }: 
       const found = resumeSchema.safeParse(value)
       if (current && found.success && !interacted.current) setResume(found.data.version)
     }).catch(() => { /* A local lookup failure must not disable a fresh install. */ })
-    return () => { current = false }
+    return () => { current = false; waiter.current?.abort() }
   }, [id])
   const fetchPlan = async () => {
     if (pending.current || disabled) return
@@ -122,16 +124,23 @@ export function CliInstallControl({ id, t, disabled, missing, quick, onReady }: 
   const install = async (confirmed?: Extract<CliInstallPlan, { kind: 'install' }>) => {
     if (pending.current || disabled) return
     pending.current = true
+    const controller = new AbortController()
+    waiter.current = controller
     setBusy(confirmed ? 'installing' : 'checking')
     setResult(undefined)
     try {
-      const build = confirmed ?? resumeSchema.nullable().parse(await post(id, { action: 'pending' }))
+      const build = confirmed ?? resumeSchema.nullable().parse(await post(id, { action: 'pending' }, controller.signal))
       if (!build || (build.kind === 'resume' && build.version !== resume)) {
         setResume(build?.version)
         setResult({ status: 'expired' })
         return
       }
-      const received = resultSchema.parse(await post(id, { action: 'install', ticket: build.ticket }))
+      let received = installResponse.parse(await post(id, { action: 'install', ticket: build.ticket }, controller.signal))
+      while (received.status === 'installing') {
+        controller.signal.throwIfAborted()
+        received = installResponse.parse(await post(id, { action: 'result', ticket: build.ticket }, controller.signal))
+      }
+      if (controller.signal.aborted) return
       setResult(received)
       if (received.status === 'authentication-required') setResume(build.version)
       if (received.status === 'ready' || received.status === 'version-failed') setResume(undefined)
@@ -139,9 +148,14 @@ export function CliInstallControl({ id, t, disabled, missing, quick, onReady }: 
       if (received.status === 'ready') onReady()
     } catch (error) {
       void error
+      if (controller.signal.aborted) return
       setResult({ status: 'install-failed' })
       setPlan(undefined)
-    } finally { pending.current = false; setBusy(undefined) }
+    } finally {
+      waiter.current = undefined
+      pending.current = false
+      if (!controller.signal.aborted) setBusy(undefined)
+    }
   }
   const outcome = result === undefined ? undefined : RESULT_TONE[result.status]
   return <div className={css.subrow} aria-busy={busy !== undefined}>
@@ -183,6 +197,7 @@ export function CliInstallControl({ id, t, disabled, missing, quick, onReady }: 
       <span>
         {'version' in result && result.version !== undefined ? <><code className={rows.mono}>{result.version}</code> · </> : null}
         {t(`manage.cliResult.${result.status}`)}
+        {id === 'kimi' && result.status === 'protocol-failed' && document.documentElement.dataset.platform === 'win32' && <> {t('manage.kimiGitHint')}</>}
       </span>
     </p>}
   </div>

@@ -8,6 +8,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutoApproveReviewer, AutoApproveSettingsStore } from '../src/auto-approve.ts'
 import { registerControlRoutes, type ControlRouteHost } from '../src/control-routes.ts'
+import type { RuntimePathHarnessId } from '../src/harness-ids.ts'
 import {
   APPROVAL_TOOL_CATALOG_ROUTE, AUTO_APPROVE_SETTINGS_ROUTE, BRIDGE_SETTINGS_ROUTE,
   DESKTOP_RUNTIME_PATH_HEADER, PROMPT_SECTIONS_CATALOG_ROUTE, SHARED_TOOLS_CATALOG_ROUTE,
@@ -77,8 +78,10 @@ describe('Harness settings routes', () => {
   const checkPluginUpdate = vi.fn<() => Promise<PluginRelease>>()
 
   const refreshClaudeDiscovery = vi.fn(async () => {})
+  const refreshRuntimeDiscovery = vi.fn(async (id: RuntimePathHarnessId) => readRemoteBridgeSettings().runtimePaths?.[id])
   beforeEach(async () => {
     refreshClaudeDiscovery.mockClear()
+    refreshRuntimeDiscovery.mockClear()
     root = await mkdtemp(join(tmpdir(), 'fh-settings-routes-'))
     vi.stubEnv('DSH_HOME', root)
     ctx = new Context()
@@ -96,7 +99,8 @@ describe('Harness settings routes', () => {
       cliInstaller: { plan: cliPlan, install: cliInstall, pending: async () => null, progress: () => null },
       checkPluginUpdate,
       refreshClaudeDiscovery,
-      canSetRuntimePath: id => id === 'codex' || id === 'zcode' })
+      refreshRuntimeDiscovery: async id => { await refreshRuntimeDiscovery(id) },
+      canSetRuntimePath: id => id === 'codex' || id === 'zcode' || id === 'antigravity' })
   })
 
   afterEach(async () => {
@@ -225,6 +229,40 @@ describe('Harness settings routes', () => {
     expect(cliInstall).toHaveBeenCalledWith('codex', ticket)
   })
 
+  it.each(['ready', 'throw'])('waits for a long installation without reusing its confirmation: %s', async scenario => {
+    new Connection(ctx)
+    const local = { ...localBrowser, headers: { ...localBrowser.headers, cookie: 'session=allowed' } }
+    const ticket = '2fc31df7-1878-4f96-af04-6821f36ee189'
+    const body = { action: 'install', harness: 'codex', ticket }
+    const result = { ...body, action: 'result' }
+    const install = Promise.withResolvers<CliInstallResult>()
+    cliInstall.mockImplementationOnce(() => install.promise)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect(await call(CLI_INSTALL_ROUTE, 'POST', result, local)).toMatchObject({ body: { status: 'expired' } })
+      for (let i = 0; i < 11; i++) {
+        const waiting = call(CLI_INSTALL_ROUTE, 'POST', i === 0 ? body : result, local)
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(await waiting).toEqual({ status: 202, body: { status: 'installing' } })
+      }
+      expect((await call(CLI_INSTALL_ROUTE, 'POST', result, localBrowser)).status).toBe(403)
+      expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...result, ticket: 'bad' }, local)).status).toBe(400)
+      for (const other of [{ harness: 'kimi' }, { ticket: '3' + ticket.slice(1) }]) {
+        expect((await call(CLI_INSTALL_ROUTE, 'POST', { ...result, ...other }, local)).body.status).toBe('expired')
+      }
+      expect(cliInstall).toHaveBeenCalledTimes(1)
+      cliInstall.mockResolvedValueOnce({ status: 'busy' })
+      expect((await call(CLI_INSTALL_ROUTE, 'POST', body, local)).body.status).toBe('busy')
+      if (scenario === 'throw') install.reject(new Error('unexpected installer error'))
+      else install.resolve({ status: 'ready' })
+      expect(await call(CLI_INSTALL_ROUTE, 'POST', result, local)).toEqual({
+        status: 200, body: { status: scenario === 'throw' ? 'install-failed' : 'ready' },
+      })
+      expect(cliInstall).toHaveBeenCalledTimes(2)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { install.resolve({ status: 'ready' }); vi.useRealTimers() }
+  })
+
   it('accepts atomic Claude source changes only from authenticated local settings', async () => {
     const path = join(root, 'Claude Code.exe')
     await writeFile(path, '', { mode: 0o700 })
@@ -241,6 +279,23 @@ describe('Harness settings routes', () => {
       expect((await save({ source })).body.claudeRuntime).toEqual({ source })
       expect(readRemoteBridgeSettings().claudeRuntime).toEqual({ source })
     }
+  })
+
+  it('refreshes Antigravity discovery only after a new local CLI path or a clear commits', async () => {
+    const cli = join(root, 'agy.exe')
+    const desktop = join(root, 'ANTIGRAVITY.exe')
+    await writeFile(cli, '', { mode: 0o700 })
+    await writeFile(desktop, '', { mode: 0o700 })
+    const save = (antigravity: string) => call(BRIDGE_SETTINGS_ROUTE, 'POST', { runtimePaths: { antigravity } }, localBrowser)
+    expect((await save(desktop)).status).toBe(400)
+    expect(refreshRuntimeDiscovery).not.toHaveBeenCalled()
+    expect((await save(cli)).body.runtimePaths).toEqual({ antigravity: cli })
+    expect((await save(cli)).status).toBe(200)
+    expect((await save(desktop)).status).toBe(400)
+    expect(readRemoteBridgeSettings().runtimePaths).toEqual({ antigravity: cli })
+    expect((await save('')).body.runtimePaths).toEqual({})
+    expect(await Promise.all(refreshRuntimeDiscovery.mock.results.map(result => result.value))).toEqual([cli, undefined])
+    expect(refreshClaudeDiscovery).not.toHaveBeenCalled()
   })
 
   it('stores only existing local runtime paths and clears one without dropping others', async () => {
@@ -260,6 +315,7 @@ describe('Harness settings routes', () => {
     expect((await call(BRIDGE_SETTINGS_ROUTE, 'POST', { disabled: { cursor: true } })).body.runtimePaths).toEqual({ codex: cli, zcode: core })
     expect((await save({ codex: ' ' })).body.runtimePaths).toEqual({ zcode: core })
     expect((await save({ zcode: '' })).body.runtimePaths).toEqual({})
+    expect(refreshRuntimeDiscovery.mock.calls).toEqual([['codex'], ['zcode'], ['codex'], ['zcode']])
     expect(readRemoteBridgeSettings().runtimePaths).toBeUndefined()
   })
 

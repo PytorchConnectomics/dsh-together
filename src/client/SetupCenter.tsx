@@ -6,13 +6,14 @@ import { DOWNLOAD_SETTINGS_ROUTE, downloadReport, proxyChoice, proxyModes, type 
 import { DESKTOP_RUNTIME_PATH_HEADER, isDesktopRuntimeEditor, isLocalRuntimeEditorHost, type FederatedRuntimeStatus } from '../invocations.ts'
 import { isCliHarness } from '../cli-install-contract.ts'
 import { isAcpHarness } from '../harness-ids.ts'
+import { isAntigravityDesktop } from '../antigravity-path.ts'
 import type { ExternalHarnessId, HarnessId } from '../contracts.ts'
 import { harnessAvailable } from '../selection-availability.ts'
 import { CliInstallControl } from './CliInstallControl.tsx'
 import type { ModelState, RuntimeState } from './HarnessManagePanel.tsx'
 import { harnessIcon } from './icons.ts'
 import { Mark } from './Mark.tsx'
-import { runtimeAccountHint } from './RuntimeComponentSection.tsx'
+import { modelCheckMessage, runtimeAccountHint } from './RuntimeComponentSection.tsx'
 import type { HarnessSettingsModel } from './settingsState.ts'
 import css from './SetupCenter.module.css'
 import rows from './SettingsRows.module.css'
@@ -129,7 +130,20 @@ export function SetupCenter({ t, model, order, runtimes, catalogs, disabled, pro
   const available = id === 'dsh' || (!inspection?.failed && !blocked && (runtime?.status === 'verified' || runtime?.status === 'resolved'))
   const missing = !inspection?.failed && (runtime?.status === 'unavailable' || applied?.registered === false)
   const auth = catalog?.errorCode === 'authentication-required'
-  const found = !catalog?.failed && !catalog?.invalidated && !!catalog?.models.length && available
+  const found = available && !catalog?.failed && !catalog?.invalidated && !!catalog?.models.length
+    && (id === 'dsh' || catalog.checked === true)
+  const desktop = id === 'antigravity' && isAntigravityDesktop(runtime?.executable)
+  const ready = (key: ExternalHarnessId) => {
+    const row = runtimes[key]
+    const directory = catalogs[key]
+    const facts = row?.value?.runtime
+    if (!row?.value?.registered || !row.value.profileEnabled || row.failed || row.loading || !directory?.checked
+      || directory.failed || directory.loading || directory.invalidated || !directory.models.length) return false
+    // ZCode reads an on-disk registry; that does not exercise the selected app-server.
+    return key !== 'zcode' && (facts?.status === 'verified' || (facts?.status === 'resolved'
+      && (isAcpHarness(key) || (key === 'claude' && facts.source === 'sdk'))))
+  }
+  const reusable = id === 'dsh' || ready(id)
   const summary = (key: HarnessId) => {
     if (key === 'dsh') return t('setup.builtin')
     const row = runtimes[key]
@@ -138,7 +152,8 @@ export function SetupCenter({ t, model, order, runtimes, catalogs, disabled, pro
     if (!row.value.profileEnabled) return t('manage.current.profile-disabled')
     if (row.value.runtime?.windowsWrapper) return t('manage.wrapperFound')
     const status = row.value.runtime?.status
-    if (status === 'verified' || status === 'resolved') return t('setup.reusable')
+    if (catalogs[key]?.failed || (key === 'antigravity' && isAntigravityDesktop(row.value.runtime?.executable))) return t('setup.issue')
+    if (status === 'verified' || status === 'resolved') return t(ready(key) ? 'setup.reusable' : 'setup.notVerified')
     if (status === 'probe-failed') return t('setup.issue')
     return t(key === 'zcode' ? 'setup.desktop' : row.value.cliInstallEnabled ? 'setup.onDemand' : 'setup.unchecked')
   }
@@ -175,15 +190,18 @@ export function SetupCenter({ t, model, order, runtimes, catalogs, disabled, pro
         </div>
         <h4 className={css.heading}>{t(`harness.${id}`)} {t('setup.checks')}</h4>
         {environment}
-        <Check title={t('manage.runtimeComponent')} state={inspection?.loading ? 'ongoing' : inspection?.failed || runtime?.status === 'probe-failed' ? 'error' : available ? 'done' : 'warning'}
-          detail={blocked || inspection?.failed ? summary(id) : available ? id === 'dsh' ? t('setup.builtin') : [t('setup.detected'), runtime?.version].filter(Boolean).join(' · ')
+        <Check title={t('manage.runtimeComponent')} state={inspection?.loading ? 'ongoing' : inspection?.failed || desktop || runtime?.status === 'probe-failed' ? 'error' : reusable ? 'done' : 'warning'}
+          detail={blocked || inspection?.failed ? summary(id) : desktop ? t(applied?.runtimePathEditable ? 'manage.agyDesktop' : 'manage.agyProfile')
+            : available ? id === 'dsh' ? t('setup.builtin') : [t(reusable ? 'setup.detected' : runtime?.status === 'verified' ? 'manage.runtime.verified' : 'manage.runtime.resolved'), runtime?.version].filter(Boolean).join(' · ')
             : runtime?.windowsWrapper ? t('manage.wrapperHint') : id === 'zcode' ? t('setup.zcode') : missing ? t('setup.prepareHint') : summary(id)}
-          label={t(available ? 'setup.reuseStatus' : missing && !blocked ? 'setup.pending' : 'setup.unchecked')} />
+          label={t(reusable ? 'setup.reuseStatus' : desktop || runtime?.status === 'probe-failed' ? 'setup.issue' : missing && !blocked ? 'setup.pending' : 'setup.unchecked')} />
+        {runtime?.executable && <code className={css.detail}>{runtime.executable}</code>}
         <Check title={t('setup.account')} detail={t(id === 'dsh' ? 'setup.dshAccount' : runtimeAccountHint(id))}
           state={auth ? 'warning' : 'idle'} label={t(auth ? 'setup.authNeeded' : 'setup.external')} />
         {catalog && !catalog.invalidated && <Check title={t('setup.models')} state={checking ? 'ongoing' : found ? 'done' : 'warning'}
-          detail={catalog.failed ? t(auth ? 'manage.modelsAuthRequired' : 'manage.modelsError') : found ? t('setup.listHint') : t('setup.serviceHint')}
-          label={checking ? t('manage.runtimeChecking') : found ? String(catalog.models.length) : t('setup.unchecked')} />}
+          detail={catalog.failed ? t(modelCheckMessage(catalog.errorCode)) : !found ? t('setup.listUnverified')
+            : t(id === 'zcode' ? 'setup.zcodeRegistry' : 'setup.listHint')}
+          label={checking ? t('manage.runtimeChecking') : found ? String(catalog.models.length) : t(catalog.failed ? 'setup.issue' : 'setup.unchecked')} />}
         {isAcpHarness(id) && <p className={css.detail}>{t('manage.acpPermissions')}</p>}
         {missing && !blocked && isCliHarness(id) && canPrepare(id, applied, settings) && <CliInstallControl key={id} t={t} id={id} missing quick
           disabled={disabled || checking} onReady={() => probe(id)} />}
@@ -192,7 +210,7 @@ export function SetupCenter({ t, model, order, runtimes, catalogs, disabled, pro
             <Button size="sm" variant="outline" disabled={disabled || checking} onClick={() => model.save({ claudeRuntime: { source: 'managed' } })}>{t('manage.claudeUseManaged')}</Button></div>}
         <div className={css.actions}>
           <button className={rows.textButton} type="button" onClick={() => manage(id)}>{t('setup.more')}</button>
-          {!blocked && (id !== 'dsh' && (settings.disabled?.[id] === true || (available && !harnessAvailable(settings, id)))
+          {!blocked && !desktop && (id !== 'dsh' && (settings.disabled?.[id] === true || (available && !harnessAvailable(settings, id)))
             ? <Button variant="primary" size="sm" disabled={disabled || checking} onClick={() => model.save({ disabled: { [id]: false } })}>{t('setup.enable')} {t(`harness.${id}`)}</Button>
             : <Button variant={missing ? 'outline' : 'primary'} size="sm" disabled={disabled || checking} onClick={() => probe(id)}>{t(checking ? 'manage.runtimeChecking' : 'manage.check')}</Button>)}
         </div>

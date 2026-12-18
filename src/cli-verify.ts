@@ -9,7 +9,7 @@ import { type AcpProduct, type AcpProviderConfig, initializeAcp } from './provid
 import { AcpConnection, AcpRequestError, acpObject } from './providers/acp-connection.ts'
 import { verifyClaudeHandshake, type ClaudeProviderConfig } from './providers/claude.ts'
 import { type CodexProviderConfig } from './providers/codex.ts'
-import { resolveCodexLaunch } from './providers/codex-launch.ts'
+import { kimiLaunchEnv, resolveCodexLaunch } from './providers/codex-launch.ts'
 import { codexInitializeParams } from './providers/codex-protocol.ts'
 import { resolveCursorLaunch } from './providers/cursor-launch.ts'
 
@@ -72,7 +72,8 @@ export async function verifyCli(ctx: Context, probe: ProbeConfig, executable: st
         : { argv: [executable] as const, env: probe.config.env }
     // OpenCode's installer is separate from its ACP transport; don't update during the probe.
     const env = probe.kind === 'claude' ? { CLAUDE_CONFIG_DIR: cwd, HOME: cwd, USERPROFILE: cwd, DISABLE_AUTOUPDATER: '1' }
-      : probe.kind === 'acp' && probe.product.id === 'opencode' ? { ...launch.env, OPENCODE_DISABLE_AUTOUPDATE: 'true' } : launch.env
+      : probe.kind === 'acp' && probe.product.id === 'kimi' ? await kimiLaunchEnv(launch.env)
+        : probe.kind === 'acp' && probe.product.id === 'opencode' ? { ...launch.env, OPENCODE_DISABLE_AUTOUPDATE: 'true' } : launch.env
     const noUpdate = probe.kind === 'acp' && probe.product.id === 'grok' ? ['--no-auto-update'] : []
     const versionSignal = AbortSignal.any([signal, AbortSignal.timeout(probe.kind === 'codex' ? probe.config.versionProbeTimeoutMs : probe.kind === 'claude' ? 10_000 : probe.config.startupTimeoutMs)])
     child = ctx.subprocess.spawn({

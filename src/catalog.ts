@@ -5,7 +5,8 @@
  * @module dsh-federated-harness/catalog
  */
 
-import { readFile, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { ModelCatalogRefresh } from './invocations.ts'
@@ -135,36 +136,61 @@ const modelSchema = z.object({
 }))
 const diskCatalog = z.object({ version: z.literal(1), fetchedAt: z.iso.datetime(), models: z.array(modelSchema) })
 
-/** Keep the last successful native catalog per Harness and share concurrent probes. */
+/** All asynchronous work holds its original slot, even after a path switch. */
+interface CatalogSlot {
+  readonly path: string | undefined
+  readonly file: string | undefined
+  entry?: HarnessCatalogEntry
+  restoring?: Promise<void>
+  restored?: boolean
+  failed?: boolean
+  inflight?: { readonly pending: Promise<HarnessCatalogEntry>; readonly strict: boolean }
+}
+
+/** Keep the last successful native catalog per Harness and share concurrent probes for the same CLI. */
 export class HarnessCatalog {
-  private readonly entries = new Map<ExternalHarnessId, HarnessCatalogEntry>()
-  private readonly restoring = new Map<ExternalHarnessId, Promise<void>>()
-  private readonly restored = new Set<ExternalHarnessId>()
-  private readonly inflight = new Map<ExternalHarnessId, { readonly pending: Promise<HarnessCatalogEntry>; readonly strict: boolean }>()
-  /** Harnesses whose last probe failed and now serve the profile rows; the next read retries. */
-  private readonly failed = new Set<ExternalHarnessId>()
+  private readonly slots = new Map<ExternalHarnessId, CatalogSlot>()
 
   /**
    * @param cacheDirectory - Plugin-owned directory for native catalog snapshots; omitted for memory-only caching.
    * @param onCacheError - Reports a disk I/O failure without failing model discovery.
+   * @param runtimeKey - Current CLI path or source, with undefined for automatic discovery.
    */
   constructor(
     private readonly cacheDirectory?: string,
     private readonly onCacheError?: (error: unknown) => void,
+    private readonly runtimeKey?: (id: ExternalHarnessId) => string | undefined,
   ) {}
 
-  /** Return the in-memory entry without starting a probe or reading disk. */
+  private slot(harness: ExternalHarnessId): CatalogSlot {
+    const path = this.runtimeKey?.(harness)
+    const current = this.slots.get(harness)
+    if (current && current.path === path) return current
+    // Legacy snapshots do not identify which executable supplied their rows.
+    const key = this.runtimeKey === undefined ? harness : path === undefined ? `${harness}-auto`
+      : `${harness}-${createHash('sha256').update(path).digest('hex')}`
+    const slot = { path, file: this.cacheDirectory === undefined ? undefined : join(this.cacheDirectory, `${key}.json`) }
+    this.slots.set(harness, slot)
+    return slot
+  }
+
+  /** Return only rows for the active path, without starting a probe or restoring a snapshot. */
   peek(harness: ExternalHarnessId): HarnessCatalogEntry | undefined {
-    return this.entries.get(harness)
+    return this.slot(harness).entry
   }
 
   /** Drop a previous account's disk and memory rows while native work is excluded. */
   async forget(harness: 'codex' | 'claude'): Promise<void> {
-    if (this.cacheDirectory !== undefined) await rm(join(this.cacheDirectory, `${harness}.json`), { force: true })
-    this.entries.delete(harness)
-    this.failed.delete(harness)
-    this.restoring.delete(harness)
-    this.restored.delete(harness)
+    const directory = this.cacheDirectory
+    if (directory !== undefined) {
+      const names = await readdir(directory).catch((error: unknown) => {
+        if (record(error)?.code === 'ENOENT') return []
+        throw error
+      })
+      const owned = new RegExp(`^${harness}(?:-auto|-[a-f0-9]{64})?\\.json$`, 'u')
+      await Promise.all(names.filter(name => owned.test(name)).map(name => rm(join(directory, name), { force: true })))
+    }
+    this.slots.delete(harness)
   }
 
   /**
@@ -180,52 +206,56 @@ export class HarnessCatalog {
     fallback: readonly HarnessModelInfo[],
     options: { readonly refresh?: ModelCatalogRefresh } = {},
   ): Promise<HarnessCatalogEntry> {
-    const file = this.cacheDirectory === undefined ? undefined : join(this.cacheDirectory, `${harness}.json`)
-    if (file !== undefined) {
-      let restoration = this.restoring.get(harness)
-      if (restoration === undefined) {
-        restoration = this.restore(harness, file)
-        this.restoring.set(harness, restoration)
-      }
-      await restoration
+    const slot = this.slot(harness)
+    const checkPath = () => {
+      if (this.slot(harness) !== slot) throw new Error('Runtime path changed during model discovery')
     }
-    const cached = this.entries.get(harness)
-    const stale = this.restored.has(harness) || this.failed.has(harness)
+    if (slot.file !== undefined) {
+      slot.restoring ??= this.restore(slot, slot.file)
+      await slot.restoring
+      checkPath()
+    }
+    const cached = slot.entry
+    const stale = slot.restored || slot.failed
     const mode = options.refresh ?? false
     if (cached !== undefined) {
       if (mode === false) return stale ? { ...cached, needsRefresh: true } : cached
       if (mode === 'if-stale' && !stale) return cached
     }
     const strict = mode === true || cached !== undefined
-    let running = this.inflight.get(harness)
+    let running = slot.inflight
     // An explicit refresh reports its own failure instead of a lenient probe's silent fallback.
     if (running !== undefined && strict && !running.strict) {
       await running.pending.catch(() => undefined)
-      running = this.inflight.get(harness)
+      checkPath()
+      running = slot.inflight
     }
-    const pending = running?.pending ?? this.probe(harness, file, probe, fallback, strict)
-    if (running === undefined) this.inflight.set(harness, { pending, strict })
+    const pending = running?.pending ?? this.probe(harness, slot, probe, fallback, strict)
+    if (running === undefined) slot.inflight = { pending, strict }
+    let result: HarnessCatalogEntry
     try {
-      return await pending
+      result = await pending
     } catch (error: unknown) {
-      if (mode === 'if-stale' && cached !== undefined) return cached
-      throw error
+      if (mode !== 'if-stale' || cached === undefined) throw error
+      result = cached
     } finally {
-      if (this.inflight.get(harness)?.pending === pending) {
-        this.inflight.delete(harness)
-        this.restored.delete(harness)
+      if (slot.inflight?.pending === pending) {
+        delete slot.inflight
+        slot.restored = false
       }
     }
+    checkPath()
+    return result
   }
 
-  private async restore(harness: ExternalHarnessId, file: string): Promise<void> {
+  private async restore(slot: CatalogSlot, file: string): Promise<void> {
     try {
       const data: unknown = JSON.parse(await readFile(file, 'utf8'))
       const parsed = diskCatalog.safeParse(data)
       if (!parsed.success || parsed.data.models.length === 0) return
       const { models, fetchedAt } = parsed.data
-      this.entries.set(harness, { models, fetchedAt, source: 'native' })
-      this.restored.add(harness)
+      slot.entry = { models, fetchedAt, source: 'native' }
+      slot.restored = true
     } catch (error: unknown) {
       // Missing and malformed snapshots are cache misses, not probe failures.
       if (!(error instanceof SyntaxError) && record(error)?.code !== 'ENOENT') this.onCacheError?.(error)
@@ -234,7 +264,7 @@ export class HarnessCatalog {
 
   private async probe(
     harness: ExternalHarnessId,
-    file: string | undefined,
+    slot: CatalogSlot,
     probe: () => Promise<readonly HarnessModelInfo[]>,
     fallback: readonly HarnessModelInfo[],
     strict: boolean,
@@ -247,24 +277,24 @@ export class HarnessCatalog {
     } catch (error: unknown) {
       if (strict) throw error
       const entry: HarnessCatalogEntry = { models: fallback, source: 'profile', fetchedAt: new Date().toISOString() }
-      this.entries.set(harness, entry)
-      this.failed.add(harness)
+      slot.entry = entry
+      slot.failed = true
       return entry
     }
-    this.failed.delete(harness)
+    slot.failed = false
     const fetchedAt = new Date().toISOString()
     const entry: HarnessCatalogEntry = models.length === 0
       ? { models: fallback, source: 'profile', fetchedAt }
       : { models, source: 'native', fetchedAt }
-    if (file !== undefined) {
+    if (slot.file !== undefined && this.slots.get(harness) === slot) {
       try {
         const snapshot = diskCatalog.parse({ version: 1, fetchedAt, models })
-        await atomicWriteJson(file, snapshot)
+        await atomicWriteJson(slot.file, snapshot)
       } catch (error: unknown) {
         this.onCacheError?.(error)
       }
     }
-    this.entries.set(harness, entry)
+    slot.entry = entry
     return entry
   }
 }

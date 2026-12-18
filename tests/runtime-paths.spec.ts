@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { isRuntimePath, zcodeCorePath } from '../src/runtime-paths.ts'
 
 describe('manual runtime paths', () => {
+  it('rejects the Antigravity desktop executable but accepts the Windows CLI and the Unix package binary', () => {
+    expect(isRuntimePath('antigravity', 'C:\\Programs\\Antigravity\\Antigravity.exe', 'win32')).toBe(false)
+    expect(isRuntimePath('antigravity', 'D:/Apps/ANTIGRAVITY.EXE', 'win32')).toBe(false)
+    expect(isRuntimePath('antigravity', 'C:\\CLI Tools\\agy.EXE', 'win32')).toBe(true)
+    expect(isRuntimePath('antigravity', '/opt/bin/antigravity', 'darwin')).toBe(true)
+  })
+
   it('accepts Windows drive paths with spaces and rejects wrappers and device or network paths', () => {
     expect(isRuntimePath('codex', 'C:\\Program Files\\Codex\\codex.EXE', 'win32')).toBe(true)
     expect(isRuntimePath('zcode', 'D:/Program Files/ZCode/zcode.cjs', 'win32')).toBe(true)

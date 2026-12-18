@@ -19,6 +19,14 @@ export class AcpRequestError extends Error {
   get authenticationRequired(): boolean { return this.code === -32000 }
 }
 
+/** Model discovery reports the failed ACP operation, never native diagnostics or environment values. */
+export class AcpProbeError extends Error {
+  constructor(readonly errorCode: 'acp-launch' | 'acp-initialize' | 'acp-session' | 'acp-models', timedOut = false) {
+    super(`ACP model check failed: ${errorCode}`)
+    if (timedOut) this.name = 'TimeoutError'
+  }
+}
+
 const MAX_FRAME_BYTES = 16 * 1024 * 1024
 
 type MessageHandler = (method: string, params: unknown, request: boolean) => Promise<unknown>

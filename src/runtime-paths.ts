@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { constants, accessSync, statSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
+import { isAntigravityDesktop } from './antigravity-path.ts'
 import { isRuntimePathHarness, type RuntimePathHarnessId } from './harness-ids.ts'
 
 /** A single selection prevents a stale custom path from overriding another source. */
@@ -21,6 +22,10 @@ export function zcodeCorePath(path: string): string {
 
 /** Accept only full local paths of the kind the adapter can launch. */
 export function isRuntimePath(id: RuntimePathHarnessId | 'claude', path: string, platform: NodeJS.Platform = process.platform): boolean {
+  return !(id === 'antigravity' && isAntigravityDesktop(path)) && hasLocalPathSyntax(id, path, platform)
+}
+
+function hasLocalPathSyntax(id: RuntimePathHarnessId | 'claude', path: string, platform: NodeJS.Platform): boolean {
   if (/[\u0000-\u001f\u007f]/u.test(path) || path === '') return false
   if (platform === 'win32') {
     if (!/^[a-z]:[\\/]/iu.test(path) || /[:*?"<>|]/u.test(path.slice(2))) return false
@@ -36,12 +41,12 @@ export function isWindowsCursorShim(path: string): boolean {
   return /^(?:agent|cursor-agent)\.cmd$/iu.test(win32.basename(path))
 }
 
-/** Read valid stored overrides without touching the filesystem paths they name. */
+/** Keep legacy desktop pins visible for correction. The provider rejects them before launch. */
 export function parseStoredRuntimePaths(value: unknown): RuntimePaths {
   const paths: Partial<Record<RuntimePathHarnessId, string>> = {}
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return paths
   for (const [id, path] of Object.entries(value)) {
-    if (isRuntimePathHarness(id) && typeof path === 'string' && isRuntimePath(id, path)) paths[id] = path
+    if (isRuntimePathHarness(id) && typeof path === 'string' && hasLocalPathSyntax(id, path, process.platform)) paths[id] = path
   }
   return paths
 }

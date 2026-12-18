@@ -1,10 +1,14 @@
 /** Model probes are on demand; publish their results to all pickers in this client. */
 import type { ExternalHarnessId, HarnessId } from '../contracts.ts'
+import { isExternalHarness } from '../harness-ids.ts'
 import type { FederatedModelsResult } from '../invocations.ts'
 
 type CatalogUpdate = { readonly harness: ExternalHarnessId; readonly result: FederatedModelsResult | null }
 
-/** A null result discards all account-specific rows, including locally rendered copies. */
+/** Sent after a confirmed CLI selection, before the settings panel verifies the new path. */
+export const RUNTIME_PATH_CHANGED = 'dsh-federated-harness:runtime-path-changed'
+
+/** A null result discards account- or CLI-specific rows, including locally rendered copies. */
 export type SubscribeNativeCatalog = (listener: (change: CatalogUpdate) => void) => () => void
 
 /** @returns The publisher and subscription bound to one client runtime. */
@@ -69,16 +73,21 @@ export function openCcSwitchModal(target: Window | undefined, harness: HarnessId
   target.dispatchEvent(new CustomEvent('dsh:cc-switch:open', { detail: { app: harnessToCcSwitchApp(harness) } }))
 }
 
-/** Subscribe to optional CC Switch notifications in this window. Only a verified switch may start a probe. */
-export function watchAccountChanges(target: Window, invalidate: (id: HarnessId, refresh: boolean) => void) {
+/** Invalidate on a saved CLI change or CC Switch notification. Only verified account switches start a probe here. */
+export function watchCatalogChanges(target: Window, invalidate: (id: HarnessId, refresh: boolean) => void) {
+  const onPathChange = (event: Event) => {
+    if (event instanceof CustomEvent && isExternalHarness(event.detail)) invalidate(event.detail, false)
+  }
   const onSwitch = (event: Event) => {
     const raw = event instanceof CustomEvent ? event.detail : undefined
     const id = ccSwitchAppToHarness(raw)
     if (id !== undefined) invalidate(id, event.type === 'dsh:cc-switch:changed')
   }
+  target.addEventListener(RUNTIME_PATH_CHANGED, onPathChange)
   target.addEventListener('dsh:cc-switch:changed', onSwitch)
   target.addEventListener('dsh:cc-switch:invalidated', onSwitch)
   return () => {
+    target.removeEventListener(RUNTIME_PATH_CHANGED, onPathChange)
     target.removeEventListener('dsh:cc-switch:changed', onSwitch)
     target.removeEventListener('dsh:cc-switch:invalidated', onSwitch)
   }
