@@ -107,7 +107,7 @@ export async function verifyCli(ctx: Context, probe: ProbeConfig, executable: st
     } else {
       const transport = new AcpConnection(child.stdin, child.stdout, async () => { throw new Error('No host capabilities in CLI verification') })
       close = () => transport.close()
-      await initializeAcp(transport, handshake, probe.product.id === 'cursor', probe.product.id === 'opencode')
+      await initializeAcp(transport, handshake, probe.product.id === 'cursor', probe.product.formElicitation)
     }
     handshake.throwIfAborted()
     return 'ready' as const

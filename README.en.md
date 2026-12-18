@@ -6,7 +6,7 @@
 
 ### **Switch agents. Keep the conversation. Orchestrate every coding agent in one place.**
 
-Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, Antigravity, Cursor, and Grok CLI** inside a single conversation — shared ecosystem, seamless handoff, unified approvals, and cross-engine teamwork.
+Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, Antigravity, Cursor, Grok CLI, and Kimi Code** inside a single conversation — shared ecosystem, seamless handoff, unified approvals, and cross-engine teamwork.
 
 <p>
   <a href="README.md">简体中文</a> ·
@@ -20,13 +20,13 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 <p>
   <a href="https://www.npmjs.com/package/dsh-harness-together"><img src="https://img.shields.io/npm/v/dsh-harness-together?style=flat-square&color=6366f1&label=npm" alt="npm version" /></a>
   <img src="https://img.shields.io/badge/DeepSeek%20Harness-Plugin-6366f1?style=flat-square" alt="DeepSeek Harness Plugin" />
-  <img src="https://img.shields.io/badge/Native%20Agents-9%20Engines-10b981?style=flat-square" alt="9 Native Agents" />
+  <img src="https://img.shields.io/badge/Native%20Agents-10%20Engines-10b981?style=flat-square" alt="10 Native Agents" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" /></a>
 </p>
 
 <br />
 
-<img src="assets/working-harnesses.gif" alt="Live working indicator animations across all 9 native harnesses" width="92%" />
+<img src="assets/working-harnesses.gif" alt="Live working indicator animations across native harnesses" width="92%" />
 
 <br />
 <br />
@@ -102,7 +102,7 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
   <tr>
     <td width="50%" valign="top">
       <h3>🌐 Orchestrate Every Agent, Share the DSH Ecosystem</h3>
-      <p>Drive <strong>9 native coding agents</strong> from one DeepSeek Harness Desktop surface. Share DSH plugins, tools, and skills with external agents in one click while keeping each agent's native runtime, subscription, hooks, and MCP intact.</p>
+      <p>Drive <strong>10 native coding agents</strong> from one DeepSeek Harness Desktop surface. Share DSH plugins, tools, and skills with external agents in one click while keeping each agent's native runtime, subscription, hooks, and MCP intact.</p>
     </td>
     <td width="50%" valign="top">
       <h3>🔗 Seamless Multi-Agent Handoff</h3>
@@ -123,7 +123,7 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 
 <br />
 
-## 9 Supported Native Agents
+## 10 Supported Native Agents
 
 <div align="center">
 <table>
@@ -137,26 +137,29 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
     <td align="center" width="96"><img src="assets/icons/antigravity.svg" width="40" height="40" alt="Antigravity" /><br /><sub><strong>Antigravity</strong></sub></td>
     <td align="center" width="96"><img src="assets/icons/cursor.svg" width="40" height="40" alt="Cursor" /><br /><sub><strong>Cursor</strong></sub></td>
     <td align="center" width="96"><img src="assets/icons/grok.svg" width="40" height="40" alt="Grok CLI" /><br /><sub><strong>Grok CLI</strong></sub></td>
+    <td align="center" width="96"><img src="assets/icons/kimi.svg" width="40" height="40" alt="Kimi Code" /><br /><sub><strong>Kimi Code</strong></sub></td>
   </tr>
 </table>
 </div>
+
+[Set up Kimi Code](docs/README.md#kimi-code): detect or install `kimi` in Quick setup, sign in through the CLI, then switch in the model picker or run `/harness kimi`.
 
 ---
 
 ## Visual Spotlight
 
-### 1. Unified 9-Engine Picker, Side Model Cards & Hover Plan Quotas
-Open the picker above the composer (or run `/harness`) to switch across all 9 engines, models, and reasoning effort — hover any model for a **side-by-side Model Information Card** (**Overall / Coding / Agent / Text** capability rankings + relative cost within the active harness), or hover the footer quota rings for multi-window remaining percentages and reset dates.
+### 1. Unified 10-Engine Picker, Side Model Cards & Hover Plan Quotas
+Open the picker above the composer (or run `/harness`) to switch across all 10 engines, models, and reasoning effort — hover any model for a **side-by-side Model Information Card** (**Overall / Coding / Agent / Text** capability rankings + relative cost within the active harness), or hover the footer quota rings for multi-window remaining percentages and reset dates.
 
 <p align="center">
-  <img src="assets/demo-picker-tour.gif" alt="Live tour across all 9 native harnesses and side-by-side model capability/cost cards" width="96%" />
+  <img src="assets/demo-picker-tour.gif" alt="Live tour across native harnesses and side-by-side model capability/cost cards" width="96%" />
 </p>
 
 <table>
   <tr>
     <td width="58%" valign="top">
-      <img src="assets/focus-model-picker.png" alt="Spotlight: GPT-6.2-Sol model capability &amp; relative cost card beside the 9-engine picker" width="100%" />
-      <p align="center"><strong>9-Engine Picker &amp; Model Info Card</strong><br /><sub>Inspect context window, 4 capability leaderboards, relative cost, and reasoning depth side by side.</sub></p>
+      <img src="assets/focus-model-picker.png" alt="Spotlight: GPT-6.2-Sol model capability &amp; relative cost card beside the engine picker" width="100%" />
+      <p align="center"><strong>10-Engine Picker &amp; Model Info Card</strong><br /><sub>Inspect context window, 4 capability leaderboards, relative cost, and reasoning depth side by side.</sub></p>
     </td>
     <td width="42%" valign="top">
       <img src="assets/focus-picker-quota.png" alt="Spotlight: Picker footer quota rings with hover multi-window reset popover" width="100%" />
@@ -207,7 +210,7 @@ Tabs and panels in Agent engines follow the Style Plus motion preference or, whe
     </td>
     <td width="33%" valign="top">
       <img src="assets/focus-settings-engines.png" alt="Spotlight: Engine management and drag-to-reorder settings" width="100%" />
-      <p align="center"><strong>Engine Ordering</strong><br /><sub>Toggle &amp; drag to reorder all 9 engines with one click.</sub></p>
+      <p align="center"><strong>Engine Ordering</strong><br /><sub>Toggle &amp; drag to reorder all 10 engines with one click.</sub></p>
     </td>
     <td width="33%" valign="top">
       <img src="assets/focus-handoff-tools.png" alt="Spotlight: Handoff strategies and DSH tool sharing catalog" width="100%" />

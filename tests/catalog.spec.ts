@@ -164,6 +164,19 @@ describe('HarnessCatalog', () => {
     expect(probes).toBe(1)
   })
 
+  it('preserves model-specific thinking controls and native facts in the Kimi disk cache', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-kimi-catalog-'))
+    const models: HarnessModelInfo[] = [{ id: 'mock-b', name: 'deepseek-v4.1-flash', contextWindow: 1048576,
+      nativeFeatures: ['image_in', 'tool_use'], defaultReasoningEffort: 'high',
+      reasoningEfforts: ['low', 'high', 'max'].map(id => ({ id, name: id })) }]
+    try {
+      await new HarnessCatalog(root).models('kimi', async () => models, [])
+      const probe = vi.fn(async () => [])
+      expect(await new HarnessCatalog(root).models('kimi', probe, [])).toMatchObject({ models, needsRefresh: true })
+      expect(probe).not.toHaveBeenCalled()
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   it('serves a disk snapshot before probing and refreshes it once per Harness after restart', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-model-catalog-'))
     const old = codexModelsFromList(codexPayload)

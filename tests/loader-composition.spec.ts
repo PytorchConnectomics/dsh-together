@@ -175,6 +175,8 @@ describe('real Loader composition', () => {
         `      binaryPath: ${JSON.stringify(executable)}`,
         '    cursor:',
         `      binaryPath: ${JSON.stringify(executable)}`,
+        '    kimi:',
+        `      binaryPath: ${JSON.stringify(executable)}`,
         '    claude:',
         '      enabled: true',
       ])
@@ -183,7 +185,7 @@ describe('real Loader composition', () => {
         .filter(entry => entry.fiber === undefined && !entry.disabled)
         .map(entry => entry.options.name)
       expect(unloaded).toEqual([])
-      expect(ctx.federatedHarness.list().map(provider => provider.id)).toEqual(['codex', 'claude', 'zcode', 'copilot', 'opencode', 'antigravity', 'cursor', 'grok'])
+      expect(ctx.federatedHarness.list().map(provider => provider.id)).toEqual(['codex', 'claude', 'zcode', 'copilot', 'opencode', 'antigravity', 'cursor', 'grok', 'kimi'])
       const session = testSession(root!, 'loader-command')
       const agent = testAgent(ctx!, session)
       const execution = await ctx!.commands.execute(
@@ -202,6 +204,7 @@ describe('real Loader composition', () => {
 
       const select = (args: string) => ctx!.commands.execute(agent, `/harness ${args}`, [], new AbortController().signal)
       await expect(select('cursor default fixture')).resolves.toMatchObject({ result: { kind: 'success', text: expect.stringContaining('Current Harness: cursor') } })
+      await expect(select('kimi default mock-a')).resolves.toMatchObject({ result: { kind: 'success', text: expect.stringContaining('Current Harness: kimi') } })
       await select('dsh')
       const settings = readRemoteBridgeSettings()
       writeRemoteBridgeSettings({ ...settings, disabled: { cursor: true } })

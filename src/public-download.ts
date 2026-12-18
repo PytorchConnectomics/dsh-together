@@ -107,16 +107,16 @@ export async function checkDownloadSources(fetcher: typeof fetch, timeoutMs: num
     } catch (error) { void error; return false }
   }
   const host = localPlatform()
-  const vendor = async (id: 'cursor' | 'antigravity') => {
+  const vendor = async (id: 'cursor' | 'antigravity' | 'kimi') => {
     if (!host) return false
     try {
       const asset = await resolveCliAsset(id, host, signal, fetcher)
       return asset !== undefined && await probe(asset.url)
     } catch (error) { void error; return false }
   }
-  const [npm, mirror, github, cursor, antigravity] = await Promise.all([probe('https://registry.npmjs.org/@openai%2Fcodex'),
-    probe('https://registry.npmmirror.com/@openai%2Fcodex'), probe('https://api.github.com/'), vendor('cursor'), vendor('antigravity')])
-  return { npm, mirror, github, cursor, antigravity }
+  const [npm, mirror, github, cursor, antigravity, kimi] = await Promise.all([probe('https://registry.npmjs.org/@openai%2Fcodex'),
+    probe('https://registry.npmmirror.com/@openai%2Fcodex'), probe('https://api.github.com/'), vendor('cursor'), vendor('antigravity'), vendor('kimi')])
+  return { npm, mirror, github, cursor, antigravity, kimi }
 }
 
 /** Share one profile's policy across downloads, update checks and diagnostics. */

@@ -18,12 +18,18 @@ import rows from './SettingsRows.module.css'
 
 type T = PropsLocale<'federatedHarness'>['t']
 
+/** @param id Detected external engine. @returns Its account setup instructions for both settings views. */
+export function runtimeAccountHint(id: ExternalHarnessId) {
+  if (id === 'kimi') return 'manage.accountKimi'
+  return id === 'codex' || id === 'claude' ? 'manage.accountConfig' : 'manage.accountOfficial'
+}
+
 /** Keep account setup external; a version check is not evidence of sign-in. */
 export function RuntimeSetupHint({ t, id, needsAuth }: { t: T; id: ExternalHarnessId; needsAuth: boolean }) {
   return <div className={css.subrow}>
     {needsAuth ? <p className={css.result} role="alert"><span className={css.resultMark}><StateDot state="warning" /></span>
       {t('manage.modelsAuthRequired')}</p> : null}
-    <p className={css.note}>{t(id === 'codex' || id === 'claude' ? 'manage.accountConfig' : 'manage.accountOfficial')}</p>
+    <p className={css.note}>{t(runtimeAccountHint(id))}</p>
   </div>
 }
 

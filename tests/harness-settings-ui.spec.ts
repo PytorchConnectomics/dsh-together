@@ -180,7 +180,7 @@ describe('Harness settings interactions', () => {
       if (url === DOWNLOAD_SETTINGS_ROUTE) {
         const request = JSON.parse(String(init?.body))
         return Response.json({ choice: request.choice ?? { mode: 'auto' }, proxy: 'system',
-          ...(request.action === 'check' && { checks: { npm: false, mirror: true, github: false, cursor: true, antigravity: false } }) })
+          ...(request.action === 'check' && { checks: { npm: false, mirror: true, github: false, cursor: true, antigravity: false, kimi: true } }) })
       }
       if (url === BRIDGE_SETTINGS_ROUTE) {
         if (init?.method !== 'POST') return Response.json(failLoad ? {} : { settings, teamRevision }, { status: failLoad ? 500 : 200 })
@@ -260,12 +260,12 @@ describe('Harness settings interactions', () => {
     await click(find<HTMLButtonElement>(`button[aria-label="${zh['setup.backGeneral']}"]`))
   }
 
-  it('opens with nine selectable engines, no remote probes, and a check for only the selected engine', async () => {
+  it('opens with ten selectable engines, no remote probes, and a check for only the selected engine', async () => {
     await render()
     const readsBeforeGuide = readQuota.mock.calls.length
     await openGuide()
     expect([...container.querySelectorAll('[data-engine]')].map(card => card.getAttribute('data-engine'))).toEqual([
-      'dsh', 'codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'antigravity', 'grok',
+      'dsh', 'codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'antigravity', 'grok', 'kimi',
     ])
     expect(find('[data-engine="codex"]').getAttribute('aria-pressed')).toBe('true')
     expect(container.textContent).toContain(zh['setup.proxy.system'])
@@ -396,7 +396,7 @@ describe('Harness settings interactions', () => {
     const general = find<HTMLElement>('[id$="-general-panel"]')
     expect(general.querySelector('h3')?.textContent).toBe(zh['setup.manage'])
     expect(general.querySelectorAll('h3 + button')).toHaveLength(1)
-    expect(general.querySelectorAll('button[aria-expanded]')).toHaveLength(9)
+    expect(general.querySelectorAll('button[aria-expanded]')).toHaveLength(10)
     expect(general.textContent).toContain(zh['manage.memory.rowTitle'])
     expect(general.querySelector('[role="tablist"], [data-engine]')).toBeNull()
     expect(general.textContent).toContain(zh['settings.debug.title'])
@@ -412,7 +412,7 @@ describe('Harness settings interactions', () => {
     expect(general.textContent).not.toContain(zh['setup.manage'])
     await returnToGeneral()
     expect(document.activeElement).toBe(guideEntry())
-    expect(general.querySelectorAll('button[aria-expanded]')).toHaveLength(9)
+    expect(general.querySelectorAll('button[aria-expanded]')).toHaveLength(10)
     expect(general.textContent).toContain(zh['manage.memory.rowTitle'])
     expect(loadRuntime).toHaveBeenCalledTimes(EXTERNAL_HARNESS_IDS.length)
     expect(general.querySelector('[role="tablist"], [data-engine]')).toBeNull()
@@ -722,6 +722,24 @@ describe('Harness settings interactions', () => {
     await act(async () => { Simulate.change(harness, { target: { value: 'claude' } }) })
     expect(model.textContent).toContain('claude native model')
     expect(model.value).toBe('')
+  })
+
+  it('keeps a Kimi role in draft until the user selects its required review preset', async () => {
+    settings.team = { allowSubagents: false, members: [{ id: 'review', name: '专家', harness: 'codex', model: 'gpt-5.6-luna',
+      description: '复杂任务', instructions: '', permissionMode: 'read-only' }] }
+    await render()
+    await tab('团队成员')
+    await openMember()
+    const panel = find<HTMLElement>('[id$="-team-panel"]')
+    await change(panel.querySelector<HTMLSelectElement>('[id$="-harness"]')!, 'kimi')
+    await change(panel.querySelector<HTMLSelectElement>('[aria-label="模型"]')!, 'kimi-native-model')
+    expect(settings.team.members[0]?.harness).toBe('codex')
+    expect(panel.textContent).toContain(zh['team.permission.kimi'])
+    await click(panel.querySelector<HTMLButtonElement>('[id$="-permission"]')!)
+    const options = document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    expect(options).toHaveLength(1)
+    await click(options[0]!)
+    expect(settings.team.members[0]).toMatchObject({ harness: 'kimi', model: 'kimi-native-model', permissionMode: 'auto-approve' })
   })
 
   it('drops old profile rows without probing on an uncertain switch and unsubscribes on disposal', async () => {
@@ -1082,6 +1100,58 @@ describe('Harness settings interactions', () => {
     expect(command).toHaveBeenCalledExactlyOnceWith('/harness codex codex-native-model budget-8')
   })
 
+  it.each(['stacked', 'sidebar'] as const)('shows a slider on every adjustable Kimi alias, including inactive rows in the %s picker', async pickerLayout => {
+    settings.disabled = { kimi: false }
+    settings.appearance = { pickerLayout }
+    const modelState = { groups: [], status: 'ready', failures: [] }
+    const command = vi.fn(async () => true)
+    const models = ['preview', 'fixed', 'regular', 'short', 'pro', 'fast'].map((alias, index) => ({
+      id: `kimi-code/${alias}`, name: `Fixture ${alias}`, contextWindow: index === 1 || index === 3 ? 262144 : 1048576,
+      nativeFeatures: ['image_in', 'video_in', 'tool_use', 'always_thinking'] as const,
+      reasoningEfforts: (index === 1 ? ['on'] : ['low', 'high', 'max']).map(id => ({ id, name: `Thinking ${id}` })),
+      defaultReasoningEffort: index === 0 ? 'max' : index === 1 ? 'on' : 'high',
+    }))
+    const props = {
+      locked: false, sessionId: 'kimi-picker',
+      useProjection: () => ({
+        selected: { harness: 'kimi', mode: 'default', model: 'kimi-code/preview', effort: 'low' },
+        providers: [{ id: 'kimi', name: 'Kimi Code', transport: 'managed-cli', models: [] }],
+      }),
+      directory: { store: { getSnapshot: () => modelState, subscribe: () => () => {} }, load: async () => modelState },
+      command, loadModels: async () => ({ ok: true, models }), modelEfforts: { 'kimi/kimi-code/pro': 'on' },
+      t: (key: string) => zh[key as keyof typeof zh] ?? key,
+    } as HarnessSelectorProps
+    await act(async () => { root.render(createElement(HarnessSelector, props)) })
+    await click(find<HTMLButtonElement>(`[aria-label="${zh['trigger.aria']}"]`))
+    const menu = document.body.querySelector<HTMLElement>('[data-picker-layout]')!
+    const row = (alias: string) => menu.querySelector<HTMLElement>(`[data-model-id="kimi-code/${alias}"]`)!.parentElement!
+    const slider = (alias: string) => row(alias).querySelector<HTMLInputElement>('input[type="range"]')
+    expect(menu.querySelectorAll('input[type="range"]')).toHaveLength(5)
+    expect(slider('preview')?.getAttribute('aria-valuetext')).toBe('低')
+    expect(slider('fixed')).toBeNull()
+    expect(row('fixed').textContent).toContain('始终思考')
+    for (const alias of ['regular', 'short', 'pro', 'fast']) {
+      expect(slider(alias)?.max).toBe('2')
+      expect(slider(alias)?.getAttribute('aria-valuetext')).toBe('高')
+    }
+    vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue(new DOMRect(110, 312, 310, 245))
+    await act(async () => { Simulate.pointerEnter(row('pro'), { pointerType: 'mouse', buttons: 0 }) })
+    const card = document.querySelector('[data-model-insight="kimi-code/pro"]')
+    expect(card?.textContent).toContain('上下文 1,048,576')
+    expect(card?.textContent).toContain('低 / 高 / 最高')
+    expect(card?.textContent).toContain('图片输入 · 视频输入 · 工具调用')
+    expect(card?.textContent).toContain('模型 ID · kimi-code/pro')
+    expect(card?.textContent).not.toContain(zh['insight.unlisted'])
+    expect(card?.querySelector('[data-measure]')).toBeNull()
+    expect(command).not.toHaveBeenCalled()
+    const pro = slider('pro')!
+    await act(async () => { Simulate.pointerDown(pro) })
+    await change(pro, '2')
+    expect(pro.getAttribute('aria-valuetext')).toBe('最高')
+    await act(async () => { Simulate.pointerUp(pro) })
+    expect(command).toHaveBeenCalledExactlyOnceWith('/harness kimi kimi-code/pro max')
+  })
+
   it('previews a model on hover beside the picker, switches leaderboards and never consumes the selection', async () => {
     const flash = 'deepseek-v4.1-flash'
     const plus = 'qwen3.6-plus'
@@ -1247,8 +1317,8 @@ describe('Harness settings interactions', () => {
       vi.spyOn(trigger, 'getBoundingClientRect').mockImplementation(() => new DOMRect(triggerLeft, triggerTop, 96, 28))
       await click(trigger)
       const dialog = document.body.querySelector<HTMLElement>('[data-picker-layout="stacked"]')!
-      expect(dialog.querySelectorAll('[role=tab]')).toHaveLength(9)
-      expect(dialog.style.getPropertyValue('--harness-row-width')).toBe('196px') // 5 + 4
+      expect(dialog.querySelectorAll('[role=tab]')).toHaveLength(10)
+      expect(dialog.style.getPropertyValue('--harness-row-width')).toBe('196px') // 5 + 5
       expect(dialog.style.left).toBe('208px')
       expect(dialog.style.top).toBe('328px')
 
@@ -1268,7 +1338,7 @@ describe('Harness settings interactions', () => {
       triggerLeft = 46
       await resize()
       expect(dialog.style.left).toBe('8px')
-      expect(dialog.style.getPropertyValue('--harness-row-width')).toBe('116px') // 3 + 3 + 3
+      expect(dialog.style.getPropertyValue('--harness-row-width')).toBe('116px') // 3 + 3 + 3 + 1
     } finally {
       window.innerWidth = viewport.width
       window.innerHeight = viewport.height
@@ -1489,6 +1559,31 @@ describe('Harness settings interactions', () => {
     expect(row('fresh-model') !== null).toBe(success)
     expect(row('saved-model') !== null).toBe(!success)
     expect(document.body.textContent).not.toContain('background failure')
+  })
+
+  it('switches from DSH to the selected Kimi Code model with its native thinking level', async () => {
+    settings = { dshRemoteMode: 'native', disabled: { kimi: false } }
+    const modelState = { groups: [], status: 'ready', failures: [] }
+    const props = {
+      locked: false, sessionId: 'session-1',
+      useProjection: () => ({ selected: { harness: 'dsh', mode: 'default' }, providers: [
+        { id: 'kimi', name: 'Kimi Code', transport: 'managed-cli', models: [] },
+      ] }),
+      directory: { store: { getSnapshot: () => modelState, subscribe: () => () => {} }, load: async () => modelState },
+      command: vi.fn(async () => true),
+      loadModels: vi.fn(async () => ({ ok: true, models: [{
+        id: 'mock-a', name: 'deepseek-v4.1-flash', defaultReasoningEffort: 'on',
+        reasoningEfforts: [{ id: 'off', name: 'Thinking Off' }, { id: 'on', name: 'Thinking On' }],
+      }] })),
+      modelEfforts: {}, t: (key: string) => zh[key as keyof typeof zh] ?? key,
+    } as HarnessSelectorProps
+    await act(async () => { root.render(createElement(HarnessSelector, props)) })
+    await click(find<HTMLButtonElement>(`[aria-label="${zh['trigger.aria']}"]`))
+    const tab = [...document.body.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(item => item.getAttribute('aria-label') === 'Kimi Code' || item.textContent?.includes('Kimi Code'))
+    expect(tab).toBeDefined()
+    await click(tab!)
+    await click(document.body.querySelector<HTMLButtonElement>('button[data-model-id="mock-a"]')!)
+    expect(props.command).toHaveBeenCalledWith('/harness kimi mock-a on')
   })
 
   it('selects an enabled Antigravity level when a legacy variant is hidden', async () => {
@@ -1818,7 +1913,7 @@ describe('Harness settings interactions', () => {
     expect(patches).toEqual([])
   })
 
-  it.each(['Antigravity', 'Cursor', 'Grok CLI', 'GitHub Copilot', 'OpenCode'])('offers %s as a settings opt-in', async name => {
+  it.each(['Antigravity', 'Cursor', 'Grok CLI', 'Kimi Code', 'GitHub Copilot', 'OpenCode'])('offers %s as a settings opt-in', async name => {
     await render()
     const toggle = find<HTMLInputElement>(`input[aria-label="${name}"]`)
     expect(toggle.checked).toBe(false)

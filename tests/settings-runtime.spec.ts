@@ -395,6 +395,7 @@ describe('Harness runtime settings diagnostics', () => {
       antigravity: { profileEnabled: false, enabledAtLoad: false },
       cursor: { profileEnabled: false, enabledAtLoad: false },
       grok: { profileEnabled: false, enabledAtLoad: false },
+      kimi: { profileEnabled: false, enabledAtLoad: false },
     })
     await expect(remote.runtimeStatus('claude', true)).resolves.toEqual({ profileEnabled: false, enabledAtLoad: false, registered: false })
     await expect(remote.runtimeStatus('zcode', true)).resolves.toEqual({

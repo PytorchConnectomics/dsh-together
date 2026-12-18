@@ -259,7 +259,7 @@ h1 .grad {
 
 .btn-ghost:hover { background: rgba(255, 255, 255, 0.08); }
 
-/* Live 9-Harness Working Indicator Widget */
+/* Live 10-Harness Working Indicator Widget */
 .work-widget {
   margin: 38px auto 0;
   max-width: 960px;
@@ -403,7 +403,7 @@ h1 .grad {
 
 .work-dock {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1284,7 +1284,6 @@ h2 {
 
 /* Responsive */
 @media (max-width: 920px) {
-  .work-dock { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pillar-grid, .setup-steps, .spot-duo, .spot-trio, .star-stage-card { grid-template-columns: 1fr; }
   .spotlight, .spotlight.reverse { grid-template-columns: 1fr; }
   .spotlight.reverse .spot-media { order: 0; }
@@ -1292,6 +1291,7 @@ h2 {
 }
 
 @media (max-width: 640px) {
+  .work-dock { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shell { width: calc(100% - 32px); }
   .nav { display: none; }
   .topbar-star span { display: none; }

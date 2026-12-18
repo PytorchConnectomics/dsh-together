@@ -171,6 +171,7 @@ const PLAN_EXIT_TOOLS: Readonly<Record<ExternalHarnessId, readonly string[]>> = 
   antigravity: [],
   cursor: [],
   grok: [],
+  kimi: [],
 }
 
 /**
@@ -189,6 +190,7 @@ const PLAN_ENTER_TOOLS: Readonly<Record<ExternalHarnessId, readonly string[]>> =
   antigravity: [],
   cursor: [],
   grok: [],
+  kimi: [],
 }
 
 /** Join the text blocks of the accepted user messages into one prompt. */

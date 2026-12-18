@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fetchCliArtifact, resolveCliAsset, type CliPlatform } from '../src/cli-assets.ts'
+import { fetchCliArtifact, localPlatform, resolveCliAsset, type CliPlatform } from '../src/cli-assets.ts'
 import { CliInstaller, validateCliArchive } from '../src/cli-install.ts'
 import { UnsupportedSystemProxy } from '../src/public-download.ts'
 
@@ -13,6 +13,27 @@ const digest = Buffer.alloc(64, 0xdc)
 const integrity = `sha512-${digest.toString('base64')}`
 const win = { platform: 'win32', arch: 'x64', musl: false } as const
 const mac = { platform: 'darwin', arch: 'arm64', musl: false } as const
+
+const kimiBase = 'https://cdn.kimi.com/kimi-code'
+const kimiVersion = '2.10.1'
+const kimiPayload = 'native Kimi fixture'
+const kimiChecksum = createHash('sha256').update(kimiPayload).digest('hex')
+
+function kimiFixture(target: string, overrides: { version?: string; filename?: string; checksum?: string; payload?: string } = {}): typeof fetch {
+  const filename = `kimi-code-${target}${target.startsWith('win32-') ? '.exe' : ''}`
+  const release = `${kimiBase}/binaries/${kimiVersion}`
+  return async (request, init) => {
+    expect(init?.redirect).toBe('error')
+    if (String(request) === `${kimiBase}/latest`) return new Response(`${kimiVersion}\n`)
+    if (String(request) === `${release}/manifest.json`) return Response.json({
+      version: overrides.version ?? kimiVersion, platforms: { [target]: {
+        filename: overrides.filename ?? filename, checksum: overrides.checksum ?? kimiChecksum,
+      } },
+    })
+    expect(String(request)).toBe(`${release}/${filename}`)
+    return new Response(overrides.payload ?? kimiPayload)
+  }
+}
 
 function npmFixture(root: string, name: string, version: string, variant: string, payload?: Buffer): typeof fetch {
   const base = 'https://registry.npmjs.org'
@@ -30,6 +51,25 @@ function npmFixture(root: string, name: string, version: string, variant: string
 }
 
 describe('official CLI distributions', () => {
+  it.each(['darwin', 'win32', 'linux'] as const)('pins native Kimi Code binaries and SHA-256 on %s', async platform => {
+    for (const arch of ['arm64', 'x64'] as const) {
+      const target = `${platform}-${arch}`
+      const suffix = platform === 'win32' ? '.exe' : ''
+      await expect(resolveCliAsset('kimi', { platform, arch, musl: false }, signal, kimiFixture(target))).resolves.toEqual({
+        version: kimiVersion, sha256: kimiChecksum, format: 'executable', entries: [`kimi${suffix}`],
+        url: `${kimiBase}/binaries/${kimiVersion}/kimi-code-${target}${suffix}`,
+      })
+    }
+  })
+
+  it('refuses a mismatched Kimi manifest, untrusted filenames, missing digests and unsupported platforms', async () => {
+    for (const overrides of [{ version: '1.0.0' }, { filename: '../kimi' }, { filename: 'kimi-code-linux-arm64' }, { checksum: '' }]) {
+      await expect(resolveCliAsset('kimi', mac, signal, kimiFixture('darwin-arm64', overrides))).rejects.toThrow()
+    }
+    await expect(resolveCliAsset('kimi', mac, signal, kimiFixture('linux-x64'))).resolves.toBeUndefined()
+    await expect(resolveCliAsset('kimi', { platform: 'linux', arch: 'x64', musl: true }, signal, kimiFixture('linux-x64'))).resolves.toBeUndefined()
+  })
+
   it('does not try a different registry for an unsupported system proxy', async () => {
     let calls = 0
     await expect(resolveCliAsset('codex', win, signal, async () => {
@@ -154,6 +194,39 @@ describe('official CLI distributions', () => {
     }
   })
 })
+
+it.skipIf(!localPlatform() || localPlatform()?.musl || process.getuid?.() === 0)(
+  'checks Kimi bytes before making a native executable available for verification and activation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'together-kimi-'))
+    const overrides = { payload: kimiPayload }
+    let verified = 0
+    const installer = new CliInstaller({ root, timeoutMs: 10_000, allowed: id => id === 'kimi',
+      fetcher: kimiFixture(`${process.platform}-${process.arch}`, overrides),
+      async verify(id, path, version) {
+        expect([id, version]).toEqual(['kimi', kimiVersion])
+        expect(path.endsWith(process.platform === 'win32' ? 'kimi.exe' : 'kimi')).toBe(true)
+        if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o700)
+        expect(await readFile(path, 'utf8')).toBe(kimiPayload)
+        verified++
+        return 'ready'
+      },
+    })
+    const install = async () => {
+      const plan = await installer.plan('kimi')
+      if (plan.kind !== 'install') throw new Error('Expected a native Kimi install plan')
+      return installer.install('kimi', plan.ticket)
+    }
+    try {
+      expect(await install()).toEqual({ status: 'ready', version: kimiVersion })
+      const selected = await installer.selected('kimi')
+      expect(selected).toBeDefined()
+      overrides.payload = 'corrupt'
+      expect(await install()).toMatchObject({ status: 'integrity' })
+      expect(verified).toBe(1)
+      expect(await installer.selected('kimi')).toBe(selected)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  },
+)
 
 it.skipIf(!['darwin', 'linux'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch) || process.getuid?.() === 0)(
   'selects only a confirmed, verified candidate and retains the original on failures', async () => {

@@ -102,6 +102,7 @@ async function sources(asset: CliAsset, transfer: Transfer) {
  * @returns Only after all writers close and the complete file passes its published digest.
  */
 export async function downloadCli(asset: CliAsset, destination: string, transfer: Transfer): Promise<void> {
+  const digest = asset.sha512 ?? asset.sha256
   const choices = await sources(asset, transfer)
   const file = await open(destination, 'wx', 0o600)
   let current = asset
@@ -144,7 +145,7 @@ export async function downloadCli(asset: CliAsset, destination: string, transfer
     }
   }
   try {
-    const size = await part(0, asset.sha512 ? SAMPLE - 1 : undefined)
+    const size = await part(0, digest === undefined ? undefined : SAMPLE - 1)
     if (size !== undefined && size > SAMPLE) {
       let next = SAMPLE
       const workers = Array.from({ length: transfer.parallelism }, async () => {
@@ -169,9 +170,9 @@ export async function downloadCli(asset: CliAsset, destination: string, transfer
   } finally { await file.close() }
   transfer.signal.throwIfAborted()
   report('verifying')
-  if (asset.sha512) {
-    const hash = createHash('sha512')
+  if (digest !== undefined) {
+    const hash = createHash(asset.sha512 === undefined ? 'sha256' : 'sha512')
     for await (const chunk of createReadStream(destination, { signal: transfer.signal })) hash.update(chunk)
-    if (hash.digest('hex') !== asset.sha512) throw new InvalidArtifact('CLI digest mismatch')
+    if (hash.digest('hex') !== digest) throw new InvalidArtifact('CLI digest mismatch')
   }
 }

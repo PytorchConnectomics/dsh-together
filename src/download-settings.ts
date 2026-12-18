@@ -17,6 +17,6 @@ export const downloadSettingsRequest = z.discriminatedUnion('action', [
 export const downloadReport = z.object({
   choice: proxyChoice,
   proxy: z.enum(['host', 'system', 'manual', 'direct', 'none', 'unsupported', 'unknown']),
-  checks: z.object({ npm: z.boolean(), mirror: z.boolean(), github: z.boolean(), cursor: z.boolean().optional(), antigravity: z.boolean().optional() }).optional(),
+  checks: z.object({ npm: z.boolean(), mirror: z.boolean(), github: z.boolean(), cursor: z.boolean().optional(), antigravity: z.boolean().optional(), kimi: z.boolean().optional() }).optional(),
 })
 export type DownloadReport = z.infer<typeof downloadReport>

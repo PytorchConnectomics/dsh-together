@@ -20,6 +20,7 @@ import { installLightweightSessionReferences } from '../src/session-mentions.ts'
 import { readRemoteBridgeSettings } from '../src/remote-bridge.ts'
 import { atomicWriteJson, parseFederatedState, resolveHandoffDirectory } from '../src/state.ts'
 import { testAgent, testSession } from './harness.ts'
+import { TRANSCRIPT_FILE } from '../src/handoff-v2.ts'
 import { productReviewFields, isDshToolApproval } from '../src/approval-origin.ts'
 import { memberActivityFromReplay, memberToolCallId } from '../src/team-activity.ts'
 import { TeamHarnessAdapter } from '../src/team-adapter.ts'
@@ -1352,6 +1353,64 @@ describe('FederatedHarnessRuntime', () => {
       expect((await ctx.federatedHarness['state'].select(session, 'codex', 'default')).handoffRequired).toBe(true)
     },
   )
+
+  it('delivers context once per switch and resumes both native threads across Codex → Kimi → Codex', async () => {
+    const ctx = await mount()
+    await atomicWriteJson(join(lastMountRoot, 'settings.json'), { disabled: { kimi: false, codex: false }, handoff: { mode: 'minimal' } })
+    const session = testSession(await workspace(), 'kimi-switch')
+    const agent = testAgent(ctx, session)
+    const requests: HarnessTurnRequest[] = []
+    const updatedAt = '2026-12-18T00:00:00.000Z'
+    for (const id of ['codex', 'kimi'] as const) {
+      ctx.federatedHarness.register({
+        info: { ...info(), id, name: id === 'kimi' ? 'Kimi Code' : 'Codex' },
+        runTurn: async request => {
+          requests.push(request)
+          const thread = request.binding ?? { nativeSessionId: `${id}-thread`, cursor: 0, updatedAt }
+          if (!request.binding) await request.persistBinding?.(thread)
+          const binding = { ...thread, cursor: thread.cursor + 1 }
+          await request.onPromptAccepted?.(binding)
+          request.emit({ type: 'assistant', id: `${id}:${binding.cursor}`, phase: 'final', content: [{ type: 'text', text: `${id} replied` }] })
+          return { status: 'completed', binding }
+        },
+      })
+    }
+    session.append('user/message', input('previous work under Codex'), { surfaceOp: 'append' })
+    await ctx.federatedHarness['state'].bind(session, 'codex', { nativeSessionId: 'codex-original', cursor: 1, updatedAt })
+    const send = async (turn: number, text: string) => {
+      session.append('turn/start', { turn })
+      const message = input(text)
+      await expect(testPreStep(ctx, ctx as never, 'agent/pre-step', {
+        agent, messages: [message], turn, step: 1, signal: new AbortController().signal,
+      }, () => Promise.resolve({ kind: 'enter' as const, messages: [message] }))).resolves.toEqual({ kind: 'reject' })
+    }
+    await ctx.federatedHarness.select(agent, 'kimi', 'default', 'mock-a')
+    const transcript = join(resolveHandoffDirectory(session.header.cwd!, '.federated', session.id), TRANSCRIPT_FILE)
+    await send(1, 'take over')
+    expect(await readFile(transcript, 'utf8')).toContain('previous work under Codex')
+    await send(2, 'continue')
+    await ctx.federatedHarness.select(agent, 'codex', 'default', 'gpt-5.6-luna')
+    await send(3, 'take back')
+    expect(requests[0]?.model).toBe('mock-a')
+    expect(requests[0]?.structuredHandoff?.userText).toBe('take over')
+    expect(requests[0]?.structuredHandoff?.context).toContain(TRANSCRIPT_FILE)
+    expect(requests[1]?.structuredHandoff).toBeUndefined()
+    expect(requests[1]?.binding).toMatchObject({ nativeSessionId: 'kimi-thread', cursor: 1 })
+    expect(requests[2]?.binding).toMatchObject({ nativeSessionId: 'codex-original', cursor: 1 })
+    expect(requests[2]?.structuredHandoff?.userText).toBe('take back')
+    expect(await readFile(transcript, 'utf8')).toContain('kimi replied')
+    const deliveries = session.snapshotEvents().flatMap(event => {
+      if (event.type !== 'tool/call' || event.data.name !== 'federated_handoff') return []
+      const { phase, from, to } = JSON.parse(event.data.arguments)
+      return [`${phase}: ${from} → ${to}`]
+    })
+    expect(deliveries).toMatchInlineSnapshot(`
+      [
+        "deliver: codex → kimi",
+        "deliver: kimi → codex",
+      ]
+    `)
+  })
 
   it('keeps an allocated but unaccepted ACP handoff pending after failure', async () => {
     const ctx = await mount()

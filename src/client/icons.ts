@@ -32,7 +32,7 @@ import type { HarnessId } from '../contracts.ts'
  * glyph (not the ChatGPT blossom), and ZCode its Z-in-square mark (not the
  * GLM/Zhipu one).
  */
-const BY_HARNESS: Record<HarnessId, string> = { dsh, codex, claude, zcode, copilot, opencode, antigravity, cursor, grok }
+const BY_HARNESS: Record<HarnessId, string> = { dsh, codex, claude, zcode, copilot, opencode, antigravity, cursor, grok, kimi }
 
 /**
  * Model-id fragments mapped to the mark of the family they belong to. Order

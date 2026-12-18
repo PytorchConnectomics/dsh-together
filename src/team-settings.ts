@@ -42,6 +42,15 @@ export const teamPermissionModes = ['read-only', 'workspace-write', 'danger-full
 /** A member's explicitly selected launch permission. */
 export type TeamPermissionMode = typeof teamPermissionModes[number]
 
+/** A delegated Kimi session needs an explicit preset that can answer native permission requests.
+ * @param harness Member's engine.
+ * @param mode User-selected permission, or the delegation default if absent.
+ * @returns Whether the member can start with that permission.
+ */
+export function supportsMemberPermission(harness: TeamMemberConfig['harness'], mode: TeamPermissionMode | undefined): boolean {
+  return harness !== 'kimi' || mode === 'auto-approve'
+}
+
 /** Default launch capacity for templates saved without a limit. */
 export const DEFAULT_MEMBER_MAX_PARALLEL = 1
 

@@ -1,7 +1,7 @@
 (() => {
   const isZh = (document.documentElement.lang || '').toLowerCase().startsWith('zh');
 
-  // 1. Live 9-Harness Working Indicator Widget
+  // 1. Live 10-Harness Working Indicator Widget
   const widget = document.getElementById('work-widget');
   if (widget) {
     const markEl = document.getElementById('work-mark');
@@ -20,6 +20,7 @@
       { id: 'antigravity', label: 'Antigravity', icon: './icons/antigravity.svg', color: '#93C5FD', glow: 'rgba(147,197,253,0.34)', zh: 'Antigravity 多步推理中', en: 'Antigravity planning', motion: 'bounce', baseSec: 14 },
       { id: 'cursor', label: 'Cursor', icon: './icons/cursor.svg', color: '#F1F5F9', glow: 'rgba(241,245,249,0.24)', zh: 'Cursor 上下文编辑中', en: 'Cursor applying edits', motion: 'spin', baseSec: 7 },
       { id: 'grok', label: 'Grok', icon: './icons/grok.svg', color: '#CBD5E1', glow: 'rgba(203,213,225,0.24)', zh: 'Grok CLI 实时检索中', en: 'Grok CLI researching', motion: 'breathe', baseSec: 5 },
+      { id: 'kimi', label: 'Kimi', icon: './icons/kimi.svg', color: '#7DD3FC', glow: 'rgba(125,211,252,0.30)', zh: 'Kimi Code 正在编写代码', en: 'Kimi Code writing code', motion: 'bounce', baseSec: 8 },
     ];
 
     const svgCache = new Map();

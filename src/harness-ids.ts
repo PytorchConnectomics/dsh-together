@@ -1,5 +1,5 @@
 /** Local ACP adapters that the user can opt into from the settings page. */
-export const SETTINGS_OPT_IN_HARNESSES = ['copilot', 'opencode', 'antigravity', 'cursor', 'grok'] as const
+export const SETTINGS_OPT_IN_HARNESSES = ['copilot', 'opencode', 'antigravity', 'cursor', 'grok', 'kimi'] as const
 
 /** Routing IDs accepted by the Host, sidecar, and settings client. */
 export const ACP_HARNESS_IDS = SETTINGS_OPT_IN_HARNESSES

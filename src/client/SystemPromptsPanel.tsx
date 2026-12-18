@@ -5,7 +5,7 @@
  *    Engine Baseline -> Shared Opt-in -> Per-Harness Override).
  * 3. Custom prompts (Shared custom + Per-Harness custom with optional opt-out).
  *
- * Offers both a Scope view (symmetrical 5x2 scope grid + 3 tier cards) and a
+ * Offers both a Scope view (responsive scope grid + 3 tier cards) and a
  * Batch Matrix view for rapid cross-Harness configuration.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -61,6 +61,7 @@ const SHORT_HARNESS_LABEL: Readonly<Record<HarnessId, string>> = {
   antigravity: 'AGY',
   cursor: 'Cursor',
   grok: 'Grok',
+  kimi: 'Kimi',
 }
 
 interface Props extends PropsLocale<'federatedHarness'> {

@@ -2,6 +2,8 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { MODEL_INSIGHT_LAYOUTS } from '../appearance.ts'
+import type { HarnessModelInfo } from '../contracts.ts'
+import { effortLabel } from './effort-label.ts'
 import {
   compareModelCosts, indexModelInsights, matchModelInsight, MODEL_INSIGHT_METRICS, modelInsightMetrics,
   MODEL_INSIGHTS_ROUTE, modelInsightsSchema, rankModelScores,
@@ -36,6 +38,7 @@ interface ModelIdentity {
 interface PreviewRow extends ModelIdentity {
   readonly name: string
   readonly icon: string
+  readonly kimi?: HarnessModelInfo
 }
 
 /**
@@ -208,11 +211,14 @@ function PreviewCard({ row, insight, snapshot, harness, supported, metric, onMet
   const { room, placement, ...style } = position
   const tokens = new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 })
   const description = insight?.description?.[lang] ?? insight?.description?.en
-  const facts = insight === undefined ? [] : [
-    insight.publisher[lang],
-    ...insight.context === undefined ? [] : [`${t('insight.context')} ${tokens.format(insight.context)}`],
-    ...insight.output === undefined ? [] : [`${t('insight.output')} ${tokens.format(insight.output)}`],
-  ]
+  const context = row.kimi?.contextWindow ?? insight?.context
+  const facts = [
+    insight?.publisher[lang] ?? (row.kimi ? t('harness.kimi') : undefined),
+    context === undefined ? undefined : `${t('insight.context')} ${row.kimi ? format.integer.format(context) : tokens.format(context)}`,
+    insight?.output === undefined ? undefined : `${t('insight.output')} ${tokens.format(insight.output)}`,
+  ].filter(Boolean)
+  const levels = row.kimi?.reasoningEfforts?.map(level => effortLabel(level.id, t, level.name)) ?? []
+  const features = row.kimi?.nativeFeatures?.map(feature => t(`insight.${feature}`)) ?? []
   const strong = (text: string) => <strong>{text}</strong>
   return createPortal(<aside ref={cardRef} id={id} className={css.card} data-model-insight={row.id} data-placement={placement}
     aria-label={row.name} style={{ ...style, maxHeight: room }} onPointerEnter={hold} onPointerLeave={leave}>
@@ -223,8 +229,13 @@ function PreviewCard({ row, insight, snapshot, harness, supported, metric, onMet
         {facts.length > 0 && <span className={css.facts}>{facts.join(' · ')}</span>}
       </div>
     </header>
+    {row.kimi && <div className={css.nativeInfo}>
+      {levels.length > 1 && <span>{t('menu.effort')} · {levels.join(' / ')}</span>}
+      {features.length > 0 && <span>{features.join(' · ')}</span>}
+      <span>{t('insight.modelId')} · {row.id}</span>
+    </div>}
     {insight === undefined
-      ? <p className={css.summary}>{t('insight.unlisted')}</p>
+      ? !row.kimi && <p className={css.summary}>{t('insight.unlisted')}</p>
       : <>
         {description !== undefined && <p className={css.summary}>{description}</p>}
         <div className={css.sections}>

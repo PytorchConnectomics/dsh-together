@@ -28,7 +28,7 @@ import z from '@deepseek-ai/schemastery'
 import { isDshToolApproval, productReviewFields } from './approval-origin.ts'
 import { HarnessCatalog } from './catalog.ts'
 import type { AcpHarnessId, RuntimePathHarnessId } from './harness-ids.ts'
-import { AcpManagedProvider, ANTIGRAVITY_ACP, COPILOT_ACP, CURSOR_ACP, GROK_ACP, OPENCODE_ACP, acpProviderInfo, type AcpProviderConfig } from './providers/acp.ts'
+import { AcpManagedProvider, ANTIGRAVITY_ACP, COPILOT_ACP, CURSOR_ACP, GROK_ACP, KIMI_ACP, OPENCODE_ACP, acpProviderInfo, type AcpProviderConfig } from './providers/acp.ts'
 import type { ExternalHarnessId, HarnessId, HarnessMode, HarnessModelInfo, HarnessProvider, NewConversationDefaults } from './contracts.ts'
 import { ClaudeManagedProvider, claudeProviderInfo, type ClaudeProviderConfig } from './providers/claude.ts'
 import { CODEX_COMPAT_VERSION, type CodexLaunchMode } from './providers/codex-launch.ts'
@@ -301,6 +301,7 @@ export interface Config {
   readonly antigravity?: AcpConfig
   readonly cursor?: AcpConfig
   readonly grok?: AcpConfig
+  readonly kimi?: AcpConfig
 }
 
 const DEFAULT_CODEX_VERSION_PROBE_TIMEOUT_MS = 5_000
@@ -347,16 +348,21 @@ interface AcpConfig {
   readonly disposeGraceMs?: number
 }
 
-const ACP_BY_ID = { copilot: COPILOT_ACP, opencode: OPENCODE_ACP, antigravity: ANTIGRAVITY_ACP, cursor: CURSOR_ACP, grok: GROK_ACP } as const
+const ACP_BY_ID = { copilot: COPILOT_ACP, opencode: OPENCODE_ACP, antigravity: ANTIGRAVITY_ACP, cursor: CURSOR_ACP, grok: GROK_ACP, kimi: KIMI_ACP } as const
 const ACP_PRODUCTS = Object.values(ACP_BY_ID)
 const DEFAULT_ACP_STARTUP_TIMEOUT_MS = 15_000
+const DEFAULT_KIMI_STARTUP_TIMEOUT_MS = 45_000
 const DEFAULT_ACP_STEER_CANCEL_TIMEOUT_MS = 10_000
 const DEFAULT_CURSOR_QUOTA_WARMUP_MS = 5_000
 
-function resolveAcpConfig(config: AcpConfig | undefined, profileDefault = false): { readonly enabled: boolean; readonly provider: AcpProviderConfig } {
-  return { enabled: config?.enabled ?? profileDefault, provider: {
+function acpStartupTimeout(id: AcpHarnessId) {
+  return id === 'kimi' ? DEFAULT_KIMI_STARTUP_TIMEOUT_MS : DEFAULT_ACP_STARTUP_TIMEOUT_MS
+}
+
+function resolveAcpConfig(id: AcpHarnessId, config: AcpConfig | undefined): { readonly enabled: boolean; readonly provider: AcpProviderConfig } {
+  return { enabled: config?.enabled ?? true, provider: {
     models: config?.models ?? [], env: config?.env ?? {},
-    startupTimeoutMs: config?.startupTimeoutMs ?? DEFAULT_ACP_STARTUP_TIMEOUT_MS,
+    startupTimeoutMs: config?.startupTimeoutMs ?? acpStartupTimeout(id),
     steerCancelTimeoutMs: config?.steerCancelTimeoutMs ?? DEFAULT_ACP_STEER_CANCEL_TIMEOUT_MS,
     quotaWarmupMs: config?.quotaWarmupMs ?? DEFAULT_CURSOR_QUOTA_WARMUP_MS,
     disposeGraceMs: config?.disposeGraceMs ?? DEFAULT_DISPOSE_GRACE_MS,
@@ -365,15 +371,15 @@ function resolveAcpConfig(config: AcpConfig | undefined, profileDefault = false)
   } }
 }
 
-const acpSchema = (profileDefault: boolean, cursorQuota = false): z<AcpConfig> => z.object({
-  enabled: z.boolean().default(profileDefault),
+const acpSchema = (id: AcpHarnessId): z<AcpConfig> => z.object({
+  enabled: z.boolean().default(true),
   binaryPath: z.string().min(1),
   model: z.string().min(1),
   models: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), description: z.string().min(1) })).default([]),
   env: z.dict(z.string()).default({}),
-  startupTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_ACP_STARTUP_TIMEOUT_MS),
+  startupTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(acpStartupTimeout(id)),
   steerCancelTimeoutMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_ACP_STEER_CANCEL_TIMEOUT_MS),
-  ...(cursorQuota ? { quotaWarmupMs: z.number().step(1).min(0).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CURSOR_QUOTA_WARMUP_MS) } : {}),
+  ...(id === 'cursor' ? { quotaWarmupMs: z.number().step(1).min(0).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CURSOR_QUOTA_WARMUP_MS) } : {}),
   disposeGraceMs: z.number().step(1).min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_DISPOSE_GRACE_MS),
 })
 
@@ -435,11 +441,12 @@ export const Config: z<Config> = z.object({
   codex: codexSchema,
   claude: claudeSchema,
   zcode: zcodeSchema,
-  copilot: acpSchema(true),
-  opencode: acpSchema(true),
-  antigravity: acpSchema(true),
-  cursor: acpSchema(true, true),
-  grok: acpSchema(true),
+  copilot: acpSchema('copilot'),
+  opencode: acpSchema('opencode'),
+  antigravity: acpSchema('antigravity'),
+  cursor: acpSchema('cursor'),
+  grok: acpSchema('grok'),
+  kimi: acpSchema('kimi'),
 })
 
 interface ResolvedConfig {
@@ -538,8 +545,9 @@ function resolveConfig(config: Config): ResolvedConfig {
       },
     },
     acp: {
-      copilot: resolveAcpConfig(config.copilot, true), opencode: resolveAcpConfig(config.opencode, true),
-      antigravity: resolveAcpConfig(config.antigravity, true), cursor: resolveAcpConfig(config.cursor, true), grok: resolveAcpConfig(config.grok, true),
+      copilot: resolveAcpConfig('copilot', config.copilot), opencode: resolveAcpConfig('opencode', config.opencode),
+      antigravity: resolveAcpConfig('antigravity', config.antigravity), cursor: resolveAcpConfig('cursor', config.cursor), grok: resolveAcpConfig('grok', config.grok),
+      kimi: resolveAcpConfig('kimi', config.kimi),
     },
     zcode: {
       enabled: zcode?.enabled ?? true,
@@ -594,7 +602,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     zcode: zcodePath === undefined ? profile.zcode : { ...profile.zcode, provider: { ...profile.zcode.provider, binary: zcodePath } },
     acp: {
       copilot: acpWithPath('copilot'), opencode: acpWithPath('opencode'), antigravity: acpWithPath('antigravity'),
-      cursor: acpWithPath('cursor'), grok: acpWithPath('grok'),
+      cursor: acpWithPath('cursor'), grok: acpWithPath('grok'), kimi: acpWithPath('kimi'),
     },
   }
   // The notes files (native tools, the panel route, the handoff injection)
@@ -1002,6 +1010,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       antigravity: acpPolicy('antigravity'),
       cursor: acpPolicy('cursor'),
       grok: acpPolicy('grok'),
+      kimi: acpPolicy('kimi'),
     }, {
       retryRegistration: id => { if (id === 'zcode') retryZcodeRegistration?.() },
       record: recordDiscovery,

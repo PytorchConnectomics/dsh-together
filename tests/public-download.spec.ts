@@ -43,12 +43,25 @@ it('keeps each public endpoint independent and does not send cookies or follow r
       return Response.json({ version: '1.6.0', sha512: 'a'.repeat(128),
         url: `https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.0-123/${build}/cli_test.${os === 'windows' ? 'exe' : 'tar.gz'}` })
     }
+    if (platform && host === 'cdn.kimi.com') {
+      const target = `${platform.platform}-${platform.arch}`
+      const filename = `kimi-code-${target}${platform.platform === 'win32' ? '.exe' : ''}`
+      const path = new URL(String(input)).pathname
+      if (path === '/kimi-code/latest') return new Response('2.10.1')
+      if (path === '/kimi-code/binaries/2.10.1/manifest.json') return Response.json({
+        version: '2.10.1', platforms: { [target]: { filename, checksum: 'b'.repeat(64) } },
+      })
+      if (path === `/kimi-code/binaries/2.10.1/${filename}` && init?.method === 'HEAD') return new Response(null)
+    }
     if (host === 'api.github.com') throw new Error('offline')
     return new Response(null, { status: ['registry.npmmirror.com', 'storage.googleapis.com'].includes(host) ? 200 : 503 })
   }, 1000)
-  expect(result).toEqual({ github: false, npm: false, mirror: true, cursor: false, antigravity: !!platform })
+  expect(result).toEqual({ github: false, npm: false, mirror: true, cursor: false, antigravity: !!platform, kimi: !!platform && !platform.musl })
   expect(requests.every(item => item.endsWith(' omit error'))).toBe(true)
-  if (platform && !platform.musl) expect(requests).toContain('HEAD downloads.cursor.com omit error')
+  if (platform && !platform.musl) {
+    expect(requests).toContain('HEAD downloads.cursor.com omit error')
+    expect(requests).toContain('HEAD cdn.kimi.com omit error')
+  }
   if (platform) expect(requests).toContain('HEAD storage.googleapis.com omit error')
 })
 

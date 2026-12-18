@@ -122,6 +122,9 @@ export interface HarnessReasoningEffort {
   readonly description?: string
 }
 
+/** Public model features that can be shown and cached without provider configuration. */
+export const NATIVE_MODEL_FEATURES = ['image_in', 'video_in', 'tool_use', 'always_thinking'] as const
+
 /** One model exposed by an external Harness, from its native catalog or the profile. */
 export interface HarnessModelInfo {
   readonly id: string
@@ -141,6 +144,8 @@ export interface HarnessModelInfo {
    * reports capacity with a turn's usage leaves this absent.
    */
   readonly contextWindow?: number
+  /** Features explicitly advertised for this exact model alias. */
+  readonly nativeFeatures?: readonly (typeof NATIVE_MODEL_FEATURES)[number][]
   /** Effort levels this model accepts; absent when the product exposes none. */
   readonly reasoningEfforts?: readonly HarnessReasoningEffort[]
   /** Older model IDs representing individual efforts of this same model. */

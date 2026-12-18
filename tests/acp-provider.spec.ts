@@ -9,7 +9,7 @@ import type { SubprocessHandle, SubprocessTerminalSpawnSpec } from '@deepseek-ai
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { HarnessCatalog } from '../src/catalog.ts'
 import type { HarnessEvent, HarnessSteerSink, HarnessTurnRequest } from '../src/contracts.ts'
-import { AcpManagedProvider, ANTIGRAVITY_ACP, COPILOT_ACP, CURSOR_ACP, GROK_ACP, OPENCODE_ACP } from '../src/providers/acp.ts'
+import { AcpManagedProvider, ANTIGRAVITY_ACP, COPILOT_ACP, CURSOR_ACP, GROK_ACP, KIMI_ACP, OPENCODE_ACP } from '../src/providers/acp.ts'
 
 import { beginHandoffDelivery } from '../src/handoff-delivery.ts'
 
@@ -23,7 +23,7 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 
 type Frame = { readonly id?: number | string; readonly method?: string; readonly params?: unknown; readonly result?: unknown; readonly error?: unknown }
-function fixture(reply: (frame: Frame, send: (frame: Frame) => void) => void, product = COPILOT_ACP, env: Record<string, string> = {}, quotaChild?: SubprocessHandle, spawnTerminal?: (spec: SubprocessTerminalSpawnSpec) => Promise<never>) {
+function fixture(reply: (frame: Frame, send: (frame: Frame) => void) => void, product = COPILOT_ACP, env: Record<string, string> = {}, reportChild?: SubprocessHandle, spawnTerminal?: (spec: SubprocessTerminalSpawnSpec) => Promise<never>) {
   const stdin = new PassThrough()
   const stdout = new PassThrough()
   const sent: Frame[] = []
@@ -44,12 +44,12 @@ function fixture(reply: (frame: Frame, send: (frame: Frame) => void) => void, pr
     }
   })
   const spawn = vi.fn((_spec: { cwd: string; argv: readonly string[]; env: Record<string, string> }) => child)
-  const spawnQuota = vi.fn((_spec: Parameters<typeof spawn>[0]) => {
-    if (quotaChild === undefined) throw new Error('No quota subprocess fixture')
-    return quotaChild
+  const spawnReport = vi.fn((_spec: Parameters<typeof spawn>[0]) => {
+    if (reportChild === undefined) throw new Error('No CLI report fixture')
+    return reportChild
   })
-  const context = { subprocess: { spawnTerminal, spawn: (spec: Parameters<typeof spawn>[0]) => spec.argv[1] === '--server' || spec.argv[1] === '--settings' || spec.argv[1] === 'serve'
-    ? spawnQuota(spec) : spawn(spec) } }
+  const context = { subprocess: { spawnTerminal, spawn: (spec: Parameters<typeof spawn>[0]) => ['--server', '--settings', 'serve', 'provider'].includes(spec.argv[1] ?? '')
+    ? spawnReport(spec) : spawn(spec) } }
   const provider = new AcpManagedProvider(context as never, product, {
     binaryPath, models: [], env, startupTimeoutMs: 5000, steerCancelTimeoutMs: 100, quotaWarmupMs: 0, disposeGraceMs: 50,
   })
@@ -63,7 +63,7 @@ function fixture(reply: (frame: Frame, send: (frame: Frame) => void) => void, pr
     emit: event => events.push(event), steering: () => {}, persistBinding,
     interaction: { approve, ask: async () => ({ selected: [] }) },
   }
-  return { child, provider, sent, events, request, spawn, spawnQuota, approve, persistBinding, send }
+  return { child, provider, sent, events, request, spawn, spawnReport, approve, persistBinding, send }
 }
 
 const newSession = { sessionId: 'native-1', configOptions: [{ id: 'm', category: 'model', type: 'select' }] }
@@ -72,6 +72,210 @@ const initialize = { protocolVersion: 1, agentCapabilities: { loadSession: true 
 function update(send: (frame: Frame) => void, sessionUpdate: string, fields: Record<string, unknown>) {
   send({ method: 'session/update', params: { sessionId: 'native-1', update: { sessionUpdate, ...fields } } })
 }
+
+function kimiSession(mode = 'default', model = 'mock-a', thinking = 'on') {
+  return { sessionId: 'native-1', configOptions: [
+    { id: 'model', category: 'model', type: 'select', currentValue: model, options: [
+      { value: 'mock-a', name: 'deepseek-v4.1-flash' }, { value: 'mock-b', name: 'deepseek-v4.1-flash' },
+    ] },
+    { id: 'thinking', category: 'thought_level', type: 'select', currentValue: thinking, options: [
+      { value: 'off', name: 'Thinking Off' }, { value: 'on', name: 'Thinking On' },
+    ] },
+    { id: 'mode', category: 'mode', type: 'select', currentValue: mode, options: ['default', 'plan', 'auto', 'yolo'].map(value => ({ value })) },
+  ] }
+}
+
+function directoryChild(text: string, lossy = false, exitCode = 0): SubprocessHandle {
+  return {
+    stdin: undefined, stdout: undefined, stderr: undefined, control: undefined,
+    collected: { stdout: { readFrom: () => ({ text, nextOffset: text.length, lossy }) } },
+    done: Promise.resolve({ exitCode, signal: null }), terminate: vi.fn(), waitForExit: vi.fn(async () => true),
+  }
+}
+
+describe('Kimi Code ACP', () => {
+  it('matches native capabilities by exact ACP alias without switching models or retaining private settings', async () => {
+    const directory = directoryChild(JSON.stringify({ providers: { fixture: { apiKey: 'private' } }, models: {
+      'mock-b': { displayName: 'private', provider: 'private', model: 'private', maxContextSize: 1048576,
+        supportEfforts: ['low', 'high', 'max'], defaultEffort: 'high',
+        capabilities: ['always_thinking', 'thinking', 'image_in', 'video_in', 'tool_use', 'private'] },
+      'mock-a': { maxContextSize: 262144, supportEfforts: ['max'], defaultEffort: 'max' },
+      fixed: { capabilities: ['thinking', 'always_thinking'] },
+      switchable: { capabilities: ['thinking'] },
+      optional: { capabilities: ['thinking'], supportEfforts: ['low', 'high', 'high'], defaultEffort: 'invalid' },
+      plain: { capabilities: ['tool_use'] },
+      invalid: { maxContextSize: -10, supportEfforts: ['low', 'not an id'], defaultEffort: 'low' },
+      hidden: { supportEfforts: ['low', 'high'] },
+    } }))
+    const env = { KIMI_CODE_HOME: join(root, 'isolated') }
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') {
+        const session = kimiSession()
+        const [model, ...rest] = session.configOptions
+        send({ id: frame.id!, result: { ...session, configOptions: [{ ...model, options: [...model!.options,
+          ...['fixed', 'switchable', 'optional', 'plain', 'invalid', 'unlisted'].map(value => ({ value }))] }, ...rest] } })
+      }
+    }, KIMI_ACP, env, directory)
+    const rows = await f.provider.listModels()
+    expect(rows.map(row => [row.id, row.reasoningEfforts?.map(level => level.id), row.defaultReasoningEffort])).toEqual([
+      ['mock-a', ['off', 'on'], 'on'], ['mock-b', ['low', 'high', 'max'], 'high'], ['fixed', ['on'], 'on'],
+      ['switchable', ['off', 'on'], 'on'], ['optional', ['off', 'low', 'high'], undefined],
+      ['plain', undefined, undefined], ['invalid', undefined, undefined], ['unlisted', undefined, undefined],
+    ])
+    expect(rows[0]?.contextWindow).toBe(262144)
+    expect(rows[1]).toMatchObject({ name: 'deepseek-v4.1-flash', contextWindow: 1048576,
+      nativeFeatures: ['image_in', 'video_in', 'tool_use', 'always_thinking'] })
+    expect(rows[6]).not.toHaveProperty('contextWindow')
+    expect(JSON.stringify(rows)).not.toContain('private')
+    expect(f.sent.map(frame => frame.method)).toEqual(['initialize', 'session/new'])
+    expect(f.spawnReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      argv: [binaryPath, 'provider', 'list', '--json'], cwd: f.spawn.mock.calls[0]?.[0].cwd, env,
+    }))
+    expect(directory.waitForExit).toHaveBeenCalledOnce()
+  })
+
+  it.each(['invalid', 'lossy', 'failed'])('keeps the ACP catalog when the directory is %s', async reason => {
+    const directory = directoryChild(reason === 'invalid' ? 'private malformed output' : '{"models":{"mock-b":{"supportEfforts":["high"]}}}',
+      reason === 'lossy', reason === 'failed' ? 1 : 0)
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: kimiSession() })
+    }, KIMI_ACP, {}, directory)
+    const rows = await f.provider.listModels()
+    expect(rows[0]?.defaultReasoningEffort).toBe('on')
+    expect(rows[1]).toEqual({ id: 'mock-b', name: 'deepseek-v4.1-flash' })
+    expect(directory.waitForExit).toHaveBeenCalledOnce()
+  })
+
+  it.each(['applied', 'wrong-model', 'missing-level', 'wrong-level'])('checks the selected alias and thinking level before the prompt: %s', async result => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: kimiSession() })
+      if (frame.method === 'session/set_config_option') {
+        const setting = (frame.params as { configId: string }).configId
+        const session = kimiSession('default', result === 'wrong-model' ? 'mock-a' : 'mock-b')
+        send({ id: frame.id!, result: { configOptions: session.configOptions.map(option => option.id !== 'thinking' ? option : {
+          ...option, currentValue: setting === 'thinking' && result === 'applied' ? 'max' : 'high',
+          options: (result === 'missing-level' ? ['low', 'high'] : ['low', 'high', 'max']).map(value => ({ value })),
+        }) } })
+      }
+      if (frame.method === 'session/prompt') send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+    }, KIMI_ACP)
+    const turn = f.provider.runTurn({ ...f.request, model: 'mock-b', effort: 'max' })
+    if (result === 'applied') {
+      await turn
+      expect(f.sent.slice(2).map(frame => frame.method)).toEqual(['session/set_config_option', 'session/set_config_option', 'session/prompt'])
+      expect(f.sent.slice(2, 4).map(frame => frame.params)).toEqual([
+        { sessionId: 'native-1', configId: 'model', value: 'mock-b' }, { sessionId: 'native-1', configId: 'thinking', value: 'max' },
+      ])
+    } else {
+      await expect(turn).rejects.toThrow(/did not (?:advertise|confirm)/u)
+      expect(f.sent.some(frame => frame.method === 'session/prompt')).toBe(false)
+    }
+  })
+
+  it.each([true, false])('discovers the active model’s thinking levels without a prompt (delete supported: %s)', async canDelete => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: { protocolVersion: 1, agentCapabilities: {
+        sessionCapabilities: canDelete ? { delete: {} } : {},
+      } } })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: kimiSession() })
+      if (frame.method === 'session/delete') send({ id: frame.id!, result: {} })
+    }, KIMI_ACP)
+    expect(await f.provider.listModels()).toEqual([
+      { id: 'mock-a', name: 'deepseek-v4.1-flash', defaultReasoningEffort: 'on',
+        reasoningEfforts: [{ id: 'off', name: 'Thinking Off' }, { id: 'on', name: 'Thinking On' }] },
+      { id: 'mock-b', name: 'deepseek-v4.1-flash' },
+    ])
+    expect(f.spawn).toHaveBeenCalledWith(expect.objectContaining({ argv: [binaryPath, 'acp'] }))
+    expect(f.sent.map(frame => frame.method)).toEqual(['initialize', 'session/new', ...(canDelete ? ['session/delete'] : [])])
+    expect(f.sent[1]?.params).toMatchObject({ mcpServers: [] })
+    if (canDelete) expect(f.sent[2]?.params).toEqual({ sessionId: 'native-1' })
+  })
+
+  it.each([true, false])('continues only the bound Kimi thread, passing the team bridge and handoff (resume: %s)', async resume => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: { protocolVersion: 1, agentCapabilities: {
+        loadSession: true, sessionCapabilities: { ...(resume ? { resume: {} } : {}), delete: {} },
+      } } })
+      if (frame.method === 'session/resume' || frame.method === 'session/load') {
+        send({ id: frame.id!, result: { configOptions: kimiSession('yolo', 'mock-b').configOptions } })
+      }
+      if (frame.method === 'session/set_config_option') {
+        const { configId } = frame.params as { configId: string }
+        send({ id: frame.id!, result: kimiSession(configId === 'mode' ? 'default' : 'yolo', 'mock-a', configId === 'model' ? 'on' : 'off') })
+      }
+      if (frame.method === 'session/prompt') send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+    }, KIMI_ACP)
+    const acknowledge = vi.fn(async () => {})
+    const recordAttempt = vi.fn(async () => ({ acknowledge }))
+    const onInstructions = vi.fn()
+    const result = await f.provider.runTurn({ ...f.request, model: 'mock-a', effort: 'off', unifiedPrompt: 'Shared rules', onInstructions,
+      binding: { nativeSessionId: 'native-1', cursor: 2, updatedAt: '' },
+      federatedMcp: { command: 'node', args: ['bridge.mjs'], env: { FIXTURE: 'team' } },
+      structuredHandoff: { context: 'From Codex', userText: 'Continue', recordAttempt },
+    })
+    expect(result.binding).toMatchObject({ nativeSessionId: 'native-1', cursor: 3, model: 'mock-a' })
+    expect(f.sent.map(frame => frame.method)).toEqual(['initialize', resume ? 'session/resume' : 'session/load',
+      'session/set_config_option', 'session/set_config_option', 'session/set_config_option', 'session/prompt'])
+    expect(f.sent[1]?.params).toEqual({ sessionId: 'native-1', cwd: root, mcpServers: [
+      { name: 'dsh-federated', command: 'node', args: ['bridge.mjs'], env: [{ name: 'FIXTURE', value: 'team' }] },
+    ] })
+    expect(f.sent.slice(2, 5).map(frame => frame.params)).toEqual(['model', 'thinking', 'mode'].map((configId, i) => ({
+      configId, sessionId: 'native-1', value: ['mock-a', 'off', 'default'][i],
+    })))
+    expect(f.sent.at(-1)?.params).toEqual({ sessionId: 'native-1', prompt: ['Shared rules', 'From Codex', 'Continue'].map(text => ({ type: 'text', text })) })
+    expect(onInstructions.mock.calls).toEqual([['prefix', 'Shared rules'], ['prefix', 'From Codex']])
+    expect(recordAttempt).toHaveBeenCalledWith('native-1')
+    expect(acknowledge).toHaveBeenCalledWith('end_turn')
+    expect(f.persistBinding).not.toHaveBeenCalled()
+  })
+
+  it.each(['unknown', 'auto', 'unconfirmed', 'wrong-thread'])('withholds prompts when the Kimi session is unsafe: %s', async reason => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/load') send({ id: frame.id!, result: reason === 'unknown' ? newSession
+        : reason === 'wrong-thread' ? { ...kimiSession(), sessionId: 'other' } : kimiSession('auto') })
+      if (frame.method === 'session/set_config_option') send({ id: frame.id!, result: reason === 'unconfirmed' ? {} : kimiSession('auto') })
+    }, KIMI_ACP)
+    await expect(f.provider.runTurn({ ...f.request, binding: { nativeSessionId: 'native-1', cursor: 2, updatedAt: '' } }))
+      .rejects.toThrow(reason === 'wrong-thread' ? 'different session' : 'Default approval mode')
+    expect(f.sent.some(frame => frame.method === 'session/prompt' || frame.method === 'session/new')).toBe(false)
+  })
+
+  it('shows the pending JSON arguments before Kimi supplies rawInput, refuses delegation and never grants persistent access', async () => {
+    const input = { path: 'example.txt', content: 'change', mode: 'overwrite' }
+    const f = fixture((frame, send) => {
+      const ask = (title: string, id: string, sessionId = 'native-1') => send({ id, method: 'session/request_permission', params: {
+        sessionId, toolCall: { title, toolCallId: id }, options: [{ kind: 'allow_once', optionId: 'approve_once' },
+          { kind: 'allow_always', optionId: 'approve_always' }, { kind: 'reject_once', optionId: 'reject' }],
+      } })
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: kimiSession() })
+      if (frame.method === 'session/prompt') {
+        update(send, 'tool_call', { toolCallId: '0:call_1', title: 'Write', kind: 'edit', status: 'pending',
+          content: [{ type: 'content', content: { type: 'text', text: JSON.stringify(input) } }] })
+        ask('Write', '0:call_1')
+      }
+      if (frame.id === '0:call_1') {
+        update(send, 'tool_call', { toolCallId: 'swarm', title: 'AgentSwarm', status: 'pending' })
+        ask('Start workers', 'swarm')
+      }
+      if (frame.id === 'swarm') ask('Agent', 'agent')
+      if (frame.id === 'agent') ask('Write', 'foreign', 'native-2')
+      if (frame.id === 'foreign') send({ id: f.sent.find(item => item.method === 'session/prompt')!.id!, result: { stopReason: 'end_turn' } })
+    }, KIMI_ACP)
+    f.approve.mockResolvedValue(false)
+    await f.provider.runTurn({ ...f.request, allowSubagents: false })
+    expect(f.approve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ toolName: 'Write', arguments: input }))
+    expect(f.events[0]).toMatchObject({ type: 'tool-started', name: 'write', arguments: { file_path: join(root, input.path), content: input.content } })
+    for (const id of ['0:call_1', 'swarm', 'agent']) {
+      expect(f.sent.find(frame => frame.id === id)?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'reject' } })
+    }
+    expect(f.sent.find(frame => frame.id === 'foreign')?.result).toEqual({ outcome: { outcome: 'cancelled' } })
+  })
+})
 
 describe('managed ACP provider', () => {
   it('projects only supported ACP v1 plan snapshots, including a clear', async () => {
@@ -156,7 +360,7 @@ describe('managed ACP provider', () => {
     expect(f.sent.map(frame => frame.method)).toEqual(['initialize', 'session/new', '_x.ai/billing'])
     await f.provider.dispose()
     expect(f.spawn).toHaveBeenCalledTimes(1)
-    expect(f.spawnQuota).not.toHaveBeenCalled()
+    expect(f.spawnReport).not.toHaveBeenCalled()
     expect(f.child.waitForExit).toHaveBeenCalledOnce()
   })
 
@@ -169,7 +373,7 @@ describe('managed ACP provider', () => {
     await expect(f.provider.listModels()).resolves.toEqual([{ id: 'fixture', name: 'fixture' }])
     await expect(f.provider.readQuota()).resolves.toEqual({ status: 'unavailable' })
     await f.provider.dispose()
-    expect(f.spawnQuota).not.toHaveBeenCalled()
+    expect(f.spawnReport).not.toHaveBeenCalled()
   })
 
   it('collects the Antigravity built-in usage report from an isolated child without an agent prompt', async () => {
@@ -183,10 +387,10 @@ describe('managed ACP provider', () => {
       if (frame.method === 'session/new') send({ id: frame.id, result: { sessionId: 'catalog' } })
     }, ANTIGRAVITY_ACP, {}, quotaChild)
     await expect(f.provider.readQuota()).resolves.toEqual({ status: 'not-loaded' })
-    expect(f.spawnQuota).not.toHaveBeenCalled()
+    expect(f.spawnReport).not.toHaveBeenCalled()
     await f.provider.listModels()
     await expect(f.provider.readQuota()).resolves.toMatchObject({ status: 'ready', windows: [{ label: 'Gemini Models', usedPercent: 73, minutes: 10_080 }] })
-    expect(f.spawnQuota).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ argv: [binaryPath, '--settings', '{"disableSlashCommands":false}', '--print', '/usage'] }))
+    expect(f.spawnReport).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ argv: [binaryPath, '--settings', '{"disableSlashCommands":false}', '--print', '/usage'] }))
     expect(f.sent.map(frame => frame.method)).toEqual(['initialize', 'session/new'])
     await f.provider.dispose()
     expect(quotaChild.waitForExit).toHaveBeenCalledOnce()
@@ -397,7 +601,7 @@ describe('managed ACP provider', () => {
     expect(f.events).toContainEqual(expect.objectContaining({ type: 'assistant-delta', text: 'Fixture output' }))
   })
 
-  it.each([ANTIGRAVITY_ACP, CURSOR_ACP, GROK_ACP])('resolves $name from the Windows Host Path as a native executable', async product => {
+  it.each([ANTIGRAVITY_ACP, CURSOR_ACP, GROK_ACP, KIMI_ACP])('resolves $name from the Windows Host Path as a native executable', async product => {
     const { resolveHostExecutable } = await import('../src/providers/codex-launch.ts')
     const path = `C:\\Program Files\\CLIs\\${product.command}.exe`
     const host = { platform: 'win32', env: { Path: '"C:\\Program Files\\CLIs"' } } as const
@@ -409,6 +613,7 @@ describe('managed ACP provider', () => {
   it.each([
     [COPILOT_ACP, 'GitHub Copilot CLI 1.0.117.\nRun \'copilot update\' to install the latest version.', 0, '1.0.117'],
     [OPENCODE_ACP, 'opencode v2.4.1\n', 0, '2.4.1'],
+    [KIMI_ACP, '2.10.1\n', 0, '2.10.1'],
     [ANTIGRAVITY_ACP, '1.5.20\n', 0, '1.5.20'],
     [COPILOT_ACP, 'GitHub Copilot CLI 1.0.117.', 1, undefined],
     [OPENCODE_ACP, 'not a version', 0, undefined],
@@ -439,11 +644,11 @@ describe('managed ACP provider', () => {
     await f.provider.dispose()
   })
 
-  it('keeps the native authentication code from session creation without exposing remote text', async () => {
+  it.each([COPILOT_ACP, KIMI_ACP, ANTIGRAVITY_ACP])('keeps the $name authentication code without exposing remote text', async product => {
     const f = fixture((frame, send) => {
       if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
       if (frame.method === 'session/new') send({ id: frame.id!, error: { code: -32000, message: 'private CLI data' } })
-    })
+    }, product)
     await expect(f.provider.listModels()).rejects.toMatchObject({ code: -32000, message: 'ACP request failed (-32000)', authenticationRequired: true })
     expect(f.sent.map(frame => frame.method)).toEqual(['initialize', 'session/new'])
   })
@@ -512,11 +717,11 @@ describe('managed ACP provider', () => {
     expect(f.events.filter(event => event.type === 'tool-completed')).toMatchObject([{ id: 'acp:1:r1', output: 'body', isError: false }])
   })
 
-  it.each([ANTIGRAVITY_ACP, CURSOR_ACP, GROK_ACP, COPILOT_ACP, OPENCODE_ACP])(
+  it.each([ANTIGRAVITY_ACP, CURSOR_ACP, GROK_ACP, COPILOT_ACP, OPENCODE_ACP, KIMI_ACP])(
     'runs $name under the workspace preset and sends native requests to DSH', async product => {
       const f = fixture((frame, send) => {
         if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
-        if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+        if (frame.method === 'session/new') send({ id: frame.id!, result: product === KIMI_ACP ? kimiSession() : newSession })
         if (frame.method === 'session/prompt') {
           // ACP may send the arguments as a tool update rather than repeating them in the ask.
           update(send, 'tool_call', { toolCallId: 'edit', title: 'Edit', rawInput: { path: './fixture.txt' } })
@@ -711,7 +916,7 @@ describe('managed ACP provider', () => {
     expect(f.child.waitForExit).toHaveBeenCalledOnce()
   })
 
-  it.each([ANTIGRAVITY_ACP, COPILOT_ACP, OPENCODE_ACP, CURSOR_ACP, GROK_ACP])(
+  it.each([ANTIGRAVITY_ACP, COPILOT_ACP, OPENCODE_ACP, CURSOR_ACP, GROK_ACP, KIMI_ACP])(
     '$name sends interjections only after the active prompt settles and keeps the native session',
     async product => {
       const started = Promise.withResolvers<Frame>()
@@ -723,7 +928,7 @@ describe('managed ACP provider', () => {
         if (frame.method === 'initialize') send({ id: frame.id!, result: {
           ...initialize, agentCapabilities: { ...initialize.agentCapabilities, promptCapabilities: { image: true } },
         } })
-        if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+        if (frame.method === 'session/new') send({ id: frame.id!, result: product === KIMI_ACP ? kimiSession() : newSession })
         if (frame.method === 'session/cancel') cancelling.resolve()
         if (frame.method !== 'session/prompt') return
         if (++prompts === 1) {
@@ -1032,14 +1237,14 @@ describe('managed ACP provider', () => {
     })
   })
 
-  it('shows OpenCode questions in the active DSH turn and returns native values, not labels', async () => {
+  it.each([OPENCODE_ACP, KIMI_ACP])('shows $name questions in the active DSH turn and returns native values, not labels', async product => {
     const params = { mode: 'form', sessionId: 'native-1', message: 'Web Search', requestedSchema: { type: 'object', required: ['choice'], properties: {
       choice: { type: 'string', description: 'Allow OpenCode to search the web?', oneOf: [{ const: 'random', title: 'Use default provider' }, { const: 'disable', title: 'Disable web search' }] },
     } } }
     let promptId: Frame['id']
     const f = fixture((frame, send) => {
       if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
-      if (frame.method === 'session/new') send({ id: frame.id!, result: newSession })
+      if (frame.method === 'session/new') send({ id: frame.id!, result: product === KIMI_ACP ? kimiSession() : newSession })
       if (frame.method === 'session/prompt') {
         promptId = frame.id
         send({ id: 'foreign', method: 'elicitation/create', params: { ...params, sessionId: 'other-session' } })
@@ -1047,7 +1252,7 @@ describe('managed ACP provider', () => {
       if (frame.id === 'foreign') send({ id: 'request-scoped', method: 'elicitation/create', params: { ...params, requestId: 123 } })
       if (frame.id === 'request-scoped') send({ id: 'form', method: 'elicitation/create', params })
       if (frame.id === 'form') send({ id: promptId!, result: { stopReason: 'end_turn' } })
-    }, OPENCODE_ACP)
+    }, product)
     const ask = vi.fn(async () => ({ selected: ['Use default provider'] }))
     await f.provider.runTurn({ ...f.request, interaction: { ...f.request.interaction, ask } })
     expect(f.sent[0]?.params).toMatchObject({ clientCapabilities: { elicitation: { form: {} } } })

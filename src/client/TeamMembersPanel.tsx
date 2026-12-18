@@ -3,10 +3,11 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IconChevronDownOutlineRegular, Menu, RiskConfirmation, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { HarnessId, HarnessModelInfo } from '../contracts.ts'
-import { DEFAULT_AGENT_TEAM_MODE, DEFAULT_MEMBER_MAX_PARALLEL, parseTeamSettings, teamPermissionModes, type AgentTeamMode, type TeamMemberConfig, type TeamPermissionMode, type TeamSettings } from '../team-settings.ts'
+import { DEFAULT_AGENT_TEAM_MODE, DEFAULT_MEMBER_MAX_PARALLEL, parseTeamSettings, supportsMemberPermission, teamPermissionModes, type AgentTeamMode, type TeamMemberConfig, type TeamPermissionMode, type TeamSettings } from '../team-settings.ts'
 import type { HarnessModelLoader } from './HarnessManagePanel.tsx'
 import { GLYPH_CHEVRON, GLYPH_MEMBER, GLYPH_PLUS } from './glyphs.ts'
 import { harnessIcon } from './icons.ts'
+import { effortLabel } from './effort-label.ts'
 import { Mark } from './Mark.tsx'
 import type { HarnessSettingsModel } from './settingsState.ts'
 import css from './SettingsRows.module.css'
@@ -83,8 +84,9 @@ const permissionCopy = {
   'auto-approve': ['team.permission.auto', 'team.permission.autoDesc'],
 } as const
 
-function MemberPermissionSelect({ id, value, disabled, t, select }: PropsLocale<'federatedHarness'> & {
+function MemberPermissionSelect({ id, value, disabled, harness, t, select }: PropsLocale<'federatedHarness'> & {
   readonly id: string
+  readonly harness: HarnessId
   readonly value: TeamPermissionMode | undefined
   readonly disabled: boolean
   readonly select: (mode: TeamPermissionMode) => void
@@ -97,7 +99,7 @@ function MemberPermissionSelect({ id, value, disabled, t, select }: PropsLocale<
     <label className={css.fieldLabel} htmlFor={id}>{t('team.permission')}</label>
     <Menu portal autoFocus open={open && !disabled} selectedId={value} onClose={() => { setOpen(false) }}
       listClassName={css.memberPermissionMenu}
-      items={teamPermissionModes.map(mode => ({ id: mode, label: <span className={css.memberPermissionOption}>
+      items={teamPermissionModes.filter(mode => supportsMemberPermission(harness, mode)).map(mode => ({ id: mode, label: <span className={css.memberPermissionOption}>
         <span>{t(permissionCopy[mode][0])}</span>
         <span className={css.memberPermissionDescription}>{t(permissionCopy[mode][1])}</span>
       </span> }))}
@@ -110,9 +112,10 @@ function MemberPermissionSelect({ id, value, disabled, t, select }: PropsLocale<
       }}
       anchor={<button type="button" id={id} className={`${css.plate} ${css.memberPermissionTrigger}`} disabled={disabled}
         aria-haspopup="menu" aria-expanded={open && !disabled} onClick={() => { setOpen(!open) }}>
-        <span>{value === undefined ? t('team.permission.unset') : t(permissionCopy[value][0])}</span>
+        <span>{!supportsMemberPermission(harness, value) ? t('team.permission.select') : value === undefined ? t('team.permission.unset') : t(permissionCopy[value][0])}</span>
         <IconChevronDownOutlineRegular size={16} />
       </button>} />
+    {harness === 'kimi' && <span className={css.fieldNote}>{t('team.permission.kimi')}</span>}
     {confirming && <RiskConfirmation open title={t('team.permission.fullConfirm')}
       description={t('team.permission.fullDesc')} acknowledgeLabel={t('team.permission.fullAcknowledge')}
       cancelLabel={t('team.permission.cancel')} closeLabel={t('team.permission.cancel')}
@@ -131,7 +134,9 @@ function MemberCard({ t, member, providers, catalog, disabled, open, incomplete,
   const selectedModel = models.find(item => item.id === member.model)
   const modelUnavailable = member.model !== '' && selectedModel === undefined
     && catalog?.confirmed === true && !catalog.loading && !catalog.failed
-  const efforts = selectedModel?.reasoningEfforts ?? []
+  const offeredEfforts = selectedModel?.reasoningEfforts ?? []
+  const efforts = member.harness === 'kimi'
+    ? offeredEfforts.map(item => ({ ...item, name: effortLabel(item.id, t, item.name) })) : offeredEfforts
   const defaultEffort = efforts.find(item => item.id === selectedModel?.defaultReasoningEffort)?.name
     ?? selectedModel?.defaultReasoningEffort
   const summary = [t(`harness.${member.harness}`), member.model === '' ? t('team.noModel') : member.model].join(' · ')
@@ -223,7 +228,7 @@ function MemberCard({ t, member, providers, catalog, disabled, open, incomplete,
             ? <span className={css.fieldNote}>{t('team.noEfforts')}</span> : null}
         </div>
       </div>
-      <MemberPermissionSelect id={`${id}-permission`} value={member.permissionMode} disabled={disabled} t={t}
+      <MemberPermissionSelect id={`${id}-permission`} value={member.permissionMode} harness={member.harness} disabled={disabled} t={t}
         select={permissionMode => { update(current => ({ ...current, permissionMode })) }} />
       <div className={css.field}>
         <label className={css.fieldLabel} htmlFor={`${id}-max-parallel`}>{t('team.maxParallel')}</label>
@@ -264,9 +269,10 @@ function MemberCard({ t, member, providers, catalog, disabled, open, incomplete,
   </div>
 }
 
-/** @param settings - Team document. @returns Which members the Host would refuse. */
+/** @param settings - Team document. @returns Members missing required fields or a compatible launch permission. */
 function incompleteIds(settings: TeamSettings): readonly string[] {
   return settings.members.filter(member => {
+    if (!supportsMemberPermission(member.harness, member.permissionMode)) return true
     try {
       parseTeamSettings({ ...settings, members: [member] })
       return false

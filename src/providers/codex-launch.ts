@@ -169,8 +169,14 @@ export async function resolveHostExecutable(
     }
   }
   const home = windows ? host.env.USERPROFILE : host.env.HOME
-  const extra = override === undefined && (windows || host.platform === 'darwin') && home && absolute(home)
-    ? [paths.join(home, '.local', 'bin'), ...(command === 'opencode' ? [paths.join(home, '.opencode', 'bin')] : [])] : []
+  const extra: string[] = []
+  if (override === undefined && home && absolute(home)) {
+    if (command === 'kimi') extra.push(paths.join(home, '.kimi-code', 'bin'))
+    if (windows || host.platform === 'darwin') {
+      extra.push(paths.join(home, '.local', 'bin'))
+      if (command === 'opencode') extra.push(paths.join(home, '.opencode', 'bin'))
+    }
+  }
   const found = await find((override ?? pathEntry(host.env, windows) ?? '').split(paths.delimiter))
     ?? (windows && override === undefined ? await find((await persistedPath(host.env)).split(paths.delimiter)) : undefined)
     ?? await find(extra)

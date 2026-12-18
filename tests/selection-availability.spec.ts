@@ -7,9 +7,11 @@ const dsh = { harness: 'dsh', mode: 'default' } as const
 const last = { harness: 'cursor', model: 'shared-name', mode: 'default' } as const
 
 describe('Harness and model availability', () => {
-  it('requires opt-in for the three new adapters and keeps the built-in Harness usable', () => {
-    for (const id of ['antigravity', 'cursor', 'grok'] as const) {
+  it('requires opt-in for undetected ACP adapters and keeps the built-in Harness usable', () => {
+    for (const id of ['copilot', 'opencode', 'antigravity', 'cursor', 'grok', 'kimi'] as const) {
       expect(harnessAvailable({}, id)).toBe(false)
+      expect(harnessAvailable({ detectedHarnesses: [id] }, id)).toBe(true)
+      expect(harnessAvailable({ detectedHarnesses: [id], disabled: { [id]: true } }, id)).toBe(false)
       expect(harnessAvailable({ disabled: { [id]: false } }, id)).toBe(true)
     }
     expect(harnessAvailable({ disabled: { dsh: true } }, 'dsh')).toBe(true)

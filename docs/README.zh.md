@@ -1,5 +1,5 @@
 ---
-description: "在单个 DeepSeek Harness 会话中统一调度 DSH、Codex、Claude Code、ZCode 及五大 ACP 编程智能体，共享工具生态、上下文交接、统一权限审批与跨引擎团队协作。"
+description: "在单个 DeepSeek Harness 会话中统一调度 DSH、Codex、Claude Code、ZCode 及六大 ACP 编程智能体，共享工具生态、上下文交接、统一权限审批与跨引擎团队协作。"
 kind: "package-bundle"
 ---
 
@@ -11,14 +11,14 @@ kind: "package-bundle"
   <img src="../assets/together-color.svg" width="56" height="56" alt="DSH Together 图标" />
 </p>
 
-**DSH Together**（npm 包名：`dsh-harness-together`）是面向 DeepSeek Harness 的多智能体协同路由插件。它将 **DSH、Codex、Claude Code、ZCode、GitHub Copilot、OpenCode、Antigravity、Cursor、Grok CLI** 九大原生编程智能体聚合进同一条 DSH 会话时间线：不将第三方智能体降级成普通模型 API，而是直接驱动各产品的官方运行时，完整保留其原生订阅、会话恢复、Hooks、Skills 与 MCP，同时提供跨引擎智能交接、共享笔记、DSH 工具桥接、AI 自动审批与跨引擎团队编排。
+**DSH Together**（npm 包名：`dsh-harness-together`）是面向 DeepSeek Harness 的多智能体协同路由插件。它将 **DSH、Codex、Claude Code、ZCode、GitHub Copilot、OpenCode、Antigravity、Cursor、Grok CLI、Kimi Code** 十大原生编程智能体聚合进同一条 DSH 会话时间线：不将第三方智能体降级成普通模型 API，而是直接驱动各产品的官方运行时，完整保留其原生订阅、会话恢复、Hooks、Skills 与 MCP，同时提供跨引擎智能交接、共享笔记、DSH 工具桥接、AI 自动审批与跨引擎团队编排。
 
 ---
 
 ## 目录
 
 1. [安装与升级](#install)
-2. [九大引擎接入准备（CLI / ACP / SDK / 桌面端）](#harness-setup)
+2. [十大引擎接入准备（CLI / ACP / SDK / 桌面端）](#harness-setup)
 3. [切换引擎、模型信息卡与实时套餐额度](#switching-and-picker)
 4. [跨引擎上下文交接、共享笔记与会话引用](#handoff-and-notes)
 5. [DSH 工具共享、统一权限与 AI 自动审批](#tools-and-approvals)
@@ -61,7 +61,7 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 ---
 
 <a id="harness-setup"></a>
-## 2. 九大引擎接入准备（CLI / ACP / SDK / 桌面端）
+## 2. 十大引擎接入准备（CLI / ACP / SDK / 桌面端）
 
 加载插件本身不会在后台预启动外部进程；仅当你展开某引擎探测模型或实际发送该引擎轮次时，插件才按需调用对应运行时。
 
@@ -78,6 +78,7 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 | **Antigravity** | `antigravity` | ACP (`stdio`) | Google Antigravity 官方 CLI | `agy acp` | Antigravity CLI 登录态 |
 | **Cursor** | `cursor` | ACP (`stdio`) | Cursor 官方 CLI | `agent acp`（兼容 `cursor-agent`） | Cursor CLI 账号登录态 |
 | **Grok CLI** | `grok` | ACP (`stdio`) | xAI Grok 官方 CLI | `grok --no-auto-update agent stdio` | Grok CLI 账号或 API Key 配置 |
+| **[Kimi Code](#kimi-code)** | `kimi` | ACP (`stdio`) | Kimi Code 官方 CLI | `kimi acp` | 在 CLI 内运行 `/login` 或配置模型 |
 
 > **快速配置提示**：如果你尚未配置过 Claude Code、Codex、OpenCode、DeepSeek Harness 等工具的模型供应商、MCP 与 Skills，可以使用开源桌面配置工具 **[CC-Switch](https://github.com/farion1231/cc-switch)** 一键可视化管理，无需手动编辑各工具的 JSON / TOML / YAML 文件。
 
@@ -85,13 +86,13 @@ dsh plugin add ./dsh-harness-together-0.1.1.tgz
 
 在本机 **设置 → 智能体引擎 → 常规 → 使用向导 → 快速接入** 选择一张引擎卡片。已有组件点击 **检测并刷新**；缺少时点击 **自动准备组件**，核对版本和渠道，点击 **确认安装**。Together 只在确认后下载，验证版本及协议后切换独立副本，不改系统 PATH，不覆盖已有安装。失败时原版本继续可用。若握手要求认证，请在官方应用或工具中完成配置，再点 **重新检测并启用**；重新打开面板也无需重复下载。普通检测和读取模型列表均不代表账号有权使用某个模型。Codex 和 Claude Code 也可通过 CC Switch 配置供应商。
 
-Windows、macOS 和 Linux 按厂商提供的 x64、ARM64 构建匹配。托管安装不调用系统 npm、Node.js 或 Git；归档需要系统 tar，缺少解包工具时可按官方说明安装或指定路径。Linux 还取决于 libc；Windows 上的 Cursor 在使用时可能需要 Git for Windows。ZCode 仍需桌面应用。
+Windows、macOS 和 Linux 按厂商提供的 x64、ARM64 构建匹配。托管安装不调用系统 npm、Node.js 或 Git；归档需要系统 tar，缺少解包工具时可按官方说明安装或指定路径。Linux 还取决于 libc；Windows 上的 Cursor 在使用时可能需要 Git for Windows，Kimi Code 需要其中的 Git Bash。ZCode 仍需桌面应用。
 
 Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版本，网络或 HTTP 失败时改查带 npm 签名的 npmmirror 元数据。镜像可能滞后：首次安装请确认版本；若已有更高的托管版本，Together 会提示版本差异并保留当前版本。Windows 若只找到 `.cmd` 或 `.bat` 启动脚本，请指定原生 `.exe`，或选择托管版。
 
-确认安装后，若版本来自官方 npm，Together 会试下载同一版本的文件开头，优先用较快的源。npm 和 Antigravity 安装包按 SHA-512 校验；服务器支持时可并行分段下载，传输中断时在本次安装内续传。服务器不支持分段时改为整包下载。Cursor 使用厂商整包。安装时可查看速度、下载量和校验状态。
+确认安装后，若版本来自官方 npm，Together 会试下载同一版本的文件开头，优先用较快的源。npm 和 Antigravity 安装包按 SHA-512 校验，Kimi Code 按 SHA-256 校验；服务器支持时可并行分段下载，传输中断时在本次安装内续传。服务器不支持分段时改为整包下载。Cursor 使用厂商整包。安装时可查看速度、下载量和校验状态。
 
-向导的 **网络诊断** 分别检查 npm、npmmirror、GitHub、Cursor 和 Antigravity。后两项检查厂商版本信息和安装包地址，不走 npm 镜像。厂商不可达时可复用已有组件或指定本地路径。下载源可达不代表账号已登录或模型可用。**高级设置** 提供自动识别、跟随系统、手动代理和直接连接。手动代理仅接受不含账号密码的 `http://主机:端口`。点击左上角的 **常规** 返回引擎列表，调整顺序、启停、运行路径和新对话记忆。
+向导的 **网络诊断** 分别检查 npm、npmmirror、GitHub、Cursor、Antigravity 和 Kimi Code。后三项检查厂商版本信息和安装包地址，不走 npm 镜像。厂商不可达时可复用已有组件或指定本地路径。下载源可达不代表账号已登录或模型可用。**高级设置** 提供自动识别、跟随系统、手动代理和直接连接。手动代理仅接受不含账号密码的 `http://主机:端口`。点击左上角的 **常规** 返回引擎列表，调整顺序、启停、运行路径和新对话记忆。
 
 自动识别模式下，Together 的公开下载优先沿用 DSH 的代理环境；未设置时尝试读取 macOS 或 Windows 当前用户的固定 HTTPS 代理及域名例外。不会执行 PAC 脚本或自行连接 SOCKS 服务；这类网络请手动指定 HTTP 代理。此设置不替代引擎自身的网络配置，也无法影响插件首次安装前的宿主下载。
 
@@ -120,7 +121,7 @@ Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版�
 - **模型变更**：Together 读取 ZCode 配置中的个人供应商，并从 ZCode 内置注册表补充模型信息。向已有 API 供应商添加模型后，刷新模型选择器即可。ZCode 4.0 的运行进程会重载注册表，无需重启 DSH。
 - **模型与套餐发现**：自动读取桌面端已配置的个人供应商模型（`provider/model`）以及已认证的官方个人 GLM Coding Plan 套餐模型（体验套餐因静态密钥限制仍仅限原桌面端使用）。
 
-#### 五大 ACP 引擎 (`copilot` / `opencode` / `antigravity` / `cursor` / `grok`)
+#### 六大 ACP 引擎 (`copilot` / `opencode` / `antigravity` / `cursor` / `grok` / `kimi`)
 - **运行组件**：Cursor 和 Antigravity 需要各自的官方命令行组件（`agent` / `agy`），仅安装桌面 IDE 不够。可在设置里自动准备，再按厂商要求完成外部配置。
 - **自动检测与手动路径**：优先复用已有组件。Windows、macOS 还检查用户的 `.local/bin`，OpenCode 另查 `.opencode/bin`。自动准备可用时，手动路径默认折叠。若需指定已有安装，在「运行组件 → 手动指定路径」保存绝对路径，按提示重启 DSH。
 - **各 ACP 引擎专属细节**：
@@ -130,6 +131,17 @@ Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版�
   - **Antigravity (`agy acp`)**：当 CLI 提供原生权限模式选项时，插件固定选用原生 `Default` 模式，确保高风险操作交由 DSH 的审批链与「AI 自动审批」统一把关，而非绕过 DSH 直接全放行。
   - **会话续接要求**：ACP 引擎仅在 CLI 声明支持 `session/load` 或 `session/resume` 时续接历史原生会话。
   - **交接后中断**：原生回复、工具活动或有效的 prompt 响应会在整轮结束前确认上下文已接收。此后即使报错或取消，下一条消息也会续接同一会话，不重复已完成的交接。仅分配线程或回放历史不算接收确认。
+
+<a id="kimi-code"></a>
+#### Kimi Code (`kimi acp`)
+
+1. 在「快速接入」选择 **Kimi Code**，点击「检测并刷新」。Together 会检查 `PATH` 和用户目录下的 `.kimi-code/bin`，也可以手动指定 `kimi` 或 `kimi.exe` 的绝对路径。Windows 需要 [Git for Windows](https://github.com/MoonshotAI/kimi-code#install) 提供 Git Bash。
+2. 尚未安装时可选择「自动准备组件」。Together 从 Kimi 官方下载源获取 macOS、Windows 或 Linux（glibc）的 x64 / ARM64 可执行文件，按版本清单校验 SHA-256，不运行安装脚本。
+3. 在终端启动检测到的 `kimi`，输入 `/login` 登录或配置自己的模型，再回到 Together 刷新。通过聊天框的模型选择器或 `/harness kimi` 切换引擎。
+
+每个模型按自己的能力显示思考强度，无需先切换模型。拖动滑杆可同时选定模型和档位（如低、高、最高，或关闭、开启）。只支持固定思考的模型显示「始终思考」，没有滑杆。悬停可查看 CLI 提供的上下文容量、输入能力和模型 ID。若 CLI 不支持 `kimi provider list --json`，选择器只能显示 ACP 返回的信息，通常只有当前模型带思考选项。
+
+切换到 Kimi 时，Together 交接当前会话的上下文。切回时优先用 `session/resume` 续接原生线程，避免重复回放。Kimi 的提问表单和单次授权请求显示在 DSH 中。请选择交互审批或自动审批；Together 要求 Kimi 使用原生 `Default` 模式，不用 `Auto` 或 `YOLO` 代替 DSH 审批。DSH 只能审查 Kimi 发来的请求，不能把原生工具限制在 DSH 的文件或网络沙箱内，因此不支持只读、禁止询问或规划模式。
 
 ---
 
@@ -158,8 +170,8 @@ Codex、Claude Code、Copilot、OpenCode 和 Grok 优先从官方 npm 查询版�
 /harness effort <level|@native>
 ```
 
-- **可用引擎 `<id>`**：`dsh`、`codex`、`claude`、`zcode`、`copilot`、`opencode`、`antigravity`、`cursor`、`grok`。
-- **模式支持范围**：`default` 适用于全部 9 个引擎；`plan`（只读规划模式）支持 `dsh`、`codex`、`claude` 与 `zcode`（ACP 引擎当前仅支持 `default` 模式）。
+- **可用引擎 `<id>`**：`dsh`、`codex`、`claude`、`zcode`、`copilot`、`opencode`、`antigravity`、`cursor`、`grok`、`kimi`。
+- **模式支持范围**：`default` 适用于全部 10 个引擎；`plan`（只读规划模式）支持 `dsh`、`codex`、`claude` 与 `zcode`（ACP 引擎当前仅支持 `default` 模式）。
 
 ### 3.3 侧边模型信息卡（Model Information Cards）
 
@@ -218,7 +230,7 @@ DSH 与外部引擎共用同一套交接策略。切换需要交接时，Togethe
 ### 4.3 轻量 `@会话` 引用与 `dsh_session_query` 跨会话查询
 
 - 在输入框使用 `@会话标题` 引用其他历史对话时，默认开启 `lightweightSessionReferences: true`：仅向模型注入目标 `@sessionId` 与按需读取提示，不会一次性把整篇旧对话硬塞进当前上下文。
-- 全部 9 大引擎均可直接调用 **`dsh_session_query`** 工具：
+- 全部 10 大引擎均可直接调用 **`dsh_session_query`** 工具：
   - `action: "search"`：在当前工作目录所属历史会话中按关键词全文检索（支持按 `role: "user" | "assistant"` 过滤，每页返回命中会话 ID、标题、消息序号 `seq` 与正文摘录）。
   - `action: "read"`：传入精确 `sessionId` 分页读取任意历史会话正文（不受当前工作目录限制；支持 `throughSeq` 定位与 `nextCursor` 续页，每页上限 12 KiB）。
 
@@ -227,7 +239,7 @@ DSH 与外部引擎共用同一套交接策略。切换需要交接时，Togethe
 当外部引擎正在执行当前轮次时，如果你在输入框继续发送补充指令：
 - **Codex**：通过原生 `turn/steer` 实时注入正在运行的轮次。
 - **Claude Code**：通过保持打开的会话输入流直接送达当前活跃连接。
-- **五大 ACP 引擎**：自动向当前活跃进程发送 `session/cancel`（等待取消超时 `steerCancelTimeoutMs` 默认 `10000` 毫秒），随即在**同一个原生会话与同一个 DSH 回合内**无缝携带新指令继续执行。
+- **六大 ACP 引擎**：自动向当前活跃进程发送 `session/cancel`（等待取消超时 `steerCancelTimeoutMs` 默认 `10000` 毫秒），随即在**同一个原生会话与同一个 DSH 回合内**无缝携带新指令继续执行。
 - **ZCode**：因底层协议不接受运行中并发注入，新消息会安全进入队列并在当前轮收尾后立即作为下一轮执行。
 
 ---
@@ -281,7 +293,7 @@ DSH 应用供应商或模型目录变更后，**审查模型**下拉框随即刷
 
 ### 6.1 配置跨引擎预设团队成员（Configured Team Members）
 
-在 **设置 → 智能体引擎 → 团队成员** 中，你可以把不同引擎与模型组合成可复用的专家职务模板（支持以 **DSH**、**Codex**、**Claude Code**、**ZCode** 或 ACP 类 Harness（**GitHub Copilot**、**OpenCode**、**Antigravity**、**Cursor**、**Grok CLI**）作为团队成员底座）。成员不能启动产品自带的子代理：Codex 和 Claude Code 关闭该功能，ZCode 会话创建时不带 `Agent` 和 `Task` 工具，ACP 成员在产品为子代理请求权限时被拒绝；不请求权限就启动子代理的 ACP 产品无法用这种方式阻止。
+在 **设置 → 智能体引擎 → 团队成员** 中，你可以把不同引擎与模型组合成可复用的专家职务模板（支持以 **DSH**、**Codex**、**Claude Code**、**ZCode** 或 ACP 类 Harness（**GitHub Copilot**、**OpenCode**、**Antigravity**、**Cursor**、**Grok CLI**、**Kimi Code**）作为团队成员底座）。成员不能启动产品自带的子代理：Codex 和 Claude Code 关闭该功能，ZCode 会话创建时不带 `Agent` 和 `Task` 工具，ACP 成员在产品为子代理请求权限时被拒绝；不请求权限就启动子代理的 ACP 产品无法用这种方式阻止。
 
 - **精细化角色定义**：每个职务模板可独立设置名称、职责说明、底座引擎、指定模型、思考强度、可用工具范围、最大并发实例数以及专属角色提示词。选择器随 DSH 模型注册表更新，并与引擎设置、聊天选择器共享外部目录刷新结果。展开外部成员配置时会重新检测目录；外部 CLI 不会持续推送目录变化。已保存的模型若不在成功读取的目录里，会保留为当前选中值并标记不可用，直到你改选。
 - **主代理协同编排**：获得用户授权委派后，任意引擎担任的主代理均可调用：
@@ -289,6 +301,7 @@ DSH 应用供应商或模型目录变更后，**审查模型**下拉框随即刷
   - `spawn_team_member`：拉起指定职务的子代理执行子任务，任务结算后宿主自动唤醒主代理。
   - `get_team_member_output` / `send_message` / `interrupt_team_member`：分页读取成员输出、多轮追问续跑或中断正在运行的子回合。
   - `team_task_create` / `list` / `get` / `update`：通过带 CAS 修订号保护的共享任务看板协调多成员依赖与写入目录范围（`write_scopes`）。
+- **Kimi Code 成员**：请在成员设置中明确选择「自动审批」。普通子会话默认不能回答原生审批请求，Together 不会自动替你开启权限。Kimi Code 可以担任主代理或普通成员，不支持 `task-only`。
 - **盲审隔离模式（`contextMode: "task-only"`）**：调用 `spawn_team_member` 时传入 `contextMode: "task-only"`，子代理将在无项目文件、无工具权限的纯净隔离路由中仅凭任务内联材料独立作答，非常适合双盲代码审稿或方案匿名打分。
 
 原生成员的会话按顺序显示文字说明和工具调用。每次调用都使用 Desktop 为该工具注册的卡片，与主会话中的调用相同：读取的文件可从卡片打开，编辑显示差异。没有注册卡片的工具，或卡片无法渲染的记录，保留可展开参数和结果预览的简单行。核验后的共享结果保留原始内容与元数据；其他原生卡片使用通用元数据推导。打开正在运行的回合即可查看当前进度，不必等下一条助手消息。重开已完成的回合仍可查看记录的过程。工具由原生引擎执行，DSH 只展示，不重复执行。
@@ -300,7 +313,7 @@ DSH 应用供应商或模型目录变更后，**审查模型**下拉框随即刷
 除了显式配置的跨引擎团队成员外，当外部引擎在执行过程中**自行使用其原生子代理机制**时，DSH Together 会自动将其投影为标准 DSH 视图：
 
 - **任务管理树可视化**：Claude Code 原生派生的 `Agent` / `Task` 子代理，以及 Codex 派生的协作子代理，会自动以子节点形态实时呈现在 DSH 右侧栏的**任务管理树（Subagent Tree）**中，直观展示主从拓扑、当前调用的工具状态与阶段进展。
-- **各产品覆盖范围**：Claude Code 子代理实时写入子会话。Codex 子代理线程在父回合运行期间从 rollout 存储读取（每 1.5 秒读取一次），其调用使用与实时 Codex 条目相同的 DSH 卡片。ZCode 把子代理的调用转发到父会话，直接显示在父会话中。ACP 类 Harness（Antigravity、Cursor、OpenCode、GitHub Copilot、Grok）只报告发起调用和结果，因此识别出的发起调用显示为子代理分组中的 `subagent_task` 卡片，不包含子代理自身的步骤。
+- **各产品覆盖范围**：Claude Code 子代理实时写入子会话。Codex 子代理线程在父回合运行期间从 rollout 存储读取（每 1.5 秒读取一次），其调用使用与实时 Codex 条目相同的 DSH 卡片。ZCode 把子代理的调用转发到父会话，直接显示在父会话中。ACP 类 Harness（Antigravity、Cursor、OpenCode、GitHub Copilot、Grok、Kimi Code）只报告发起调用和结果，因此识别出的发起调用显示为子代理分组中的 `subagent_task` 卡片，不包含子代理自身的步骤。
 - **后台任务栏联动**：Claude Code 的后台任务与 `Monitor` 监控作业会同步映射到 DSH 底部的**后台任务（Background Jobs）**列表中，实时刷新运行状态与累计耗时，并支持在面板中一键请求停止任务。
 
 
@@ -366,10 +379,10 @@ Together 将 ACP v1 的 `plan` 通知、Codex 的 `turn/plan/updated`、成功�
 | **`zcode.enabled`** | `boolean` | `true` | 是否暴露 ZCode 引擎。 |
 | **`zcode.binary` / `zcode.home`** | `string` | 自动探测桌面端 | 显式指定 `zcode.cjs` 脚本路径或 `.zcode` 安装根目录。 |
 | **`zcode.codingPlanQuota`** | `false \| { platform, apiKeyEnv, timeoutMs? }` | 自动识别 | 设为 `false` 关闭额度查询，或指定 `bigmodel` / `zai` 与 `DSH_*_KEY` 环境变量名。 |
-| **`<acp>.enabled`** | `boolean` | `true`（按本机可用性展示） | 适用于 `copilot`、`opencode`、`antigravity`、`cursor`、`grok`。显式设为 `false` 可在 Profile 层锁定禁用。 |
+| **`<acp>.enabled`** | `boolean` | `true`（按本机可用性展示） | 适用于 `copilot`、`opencode`、`antigravity`、`cursor`、`grok`、`kimi`。显式设为 `false` 可在 Profile 层锁定禁用。 |
 | **`<acp>.binaryPath`** | `string` | `PATH` 自动解析 | 对应官方 CLI 可执行文件的绝对路径。 |
 | **`<acp>.model`** | `string` | 沿用 CLI 默认 | 默认模型 ID。 |
-| **`<acp>.startupTimeoutMs`** | `number` | `15000` | ACP 子进程握手与建连超时时间（毫秒）。 |
+| **`<acp>.startupTimeoutMs`** | `number` | `45000`（Kimi Code），其他为 `15000` | ACP 子进程握手与建连超时时间（毫秒）。 |
 | **`<acp>.steerCancelTimeoutMs`** | `number` | `10000` | 同轮引导时等待 `session/cancel` 结算的超时时间（毫秒）。 |
 | **`cursor.quotaWarmupMs`** | `number` | `5000` | Cursor 后台 `/usage` 额度探测预热毫秒数。 |
 | **`<任意引擎>.env`** | `Record<string, string>` | `{}` | 在宿主凭据清洗之后附加给对应引擎子进程的环境变量。 |

@@ -26,6 +26,7 @@ import { harnessAvailable, modelAvailable, type SelectionAvailability } from '..
 import { HARNESS_SETTINGS_CHANGED } from './settingsState.ts'
 import { harnessIcon, modelIconFor } from './icons.ts'
 import { seatRoute } from './decisions.ts'
+import { effortLabel } from './effort-label.ts'
 import { Mark } from './Mark.tsx'
 import { HarnessModelMark } from './HarnessModelMark.tsx'
 import type { NativeQuota } from '../native-quota.ts'
@@ -157,22 +158,8 @@ const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
 const EFFORT_THUMB_SIZE = 13
 const EFFORT_TRACK_STYLE = { '--effort-thumb-size': `${EFFORT_THUMB_SIZE}px` } as CSSProperties
 
-const EFFORT_KEYS: Record<string, string> = {
-  low: 'effort.low',
-  medium: 'effort.medium',
-  high: 'effort.high',
-  xhigh: 'effort.xhigh',
-  max: 'effort.max',
-  ultra: 'effort.ultra',
-}
-
 function harnessLabel(id: HarnessId, t: HarnessSelectorProps['t']): string {
   return t(`harness.${id}` as never)
-}
-
-function effortLabel(id: string, t: HarnessSelectorProps['t']): string {
-  const key = EFFORT_KEYS[id]
-  return key === undefined ? id : t(key as never)
 }
 
 function errorText(reason: unknown): string {
@@ -825,7 +812,9 @@ export function HarnessSelector(
       ?? (isAcpHarness(harness) ? undefined : model.reasoningEfforts?.[0]?.id)
     const allowed = model.reasoningEfforts?.filter(level => levelAvailable(availability, harness, model, level.id))
     const hasHiddenLevel = allowed?.length !== model.reasoningEfforts?.length
-    const effort = preferred === undefined
+    const effort = harness === 'kimi' && allowed?.length && !allowed.some(level => level.id === preferred)
+      ? model.defaultReasoningEffort
+      : preferred === undefined
       ? hasHiddenLevel ? allowed?.[0]?.id : undefined
       : levelAvailable(availability, harness, model, preferred) ? preferred : allowed?.[0]?.id
     if (effort !== undefined || rememberedPickerTab !== (viewingFavorites ? 'favorites' : 'harness')) {
@@ -1030,7 +1019,9 @@ export function HarnessSelector(
                         onClick={() => { void run(`/harness ${activeHarness} @native @native`).then(ok => { if (ok) setOpen(false) }) }}>{t('manage.modelNative')}</button>
                       : <div className={css.status}>{t('catalog.empty')}</div>
                   : displayRows.map(({ harness: rowHarness, model }) => {
-                    const levels = (model.reasoningEfforts ?? []).filter(level => levelAvailable(availability, rowHarness, model, level.id))
+                    const offeredLevels = (model.reasoningEfforts ?? []).filter(level => levelAvailable(availability, rowHarness, model, level.id))
+                    const levels = rowHarness === 'kimi'
+                      ? offeredLevels.map(level => ({ ...level, name: effortLabel(level.id, t, level.name) })) : offeredLevels
                     const active = viewingFavorites
                       ? rowHarness === selected.harness && matchesPickerModel(model, committedModel, committedProvider)
                       : matchesPickerModel(model, previewModel, previewProvider)
@@ -1050,15 +1041,19 @@ export function HarnessSelector(
                     const icon = modelIconFor(model, rowHarness)
                     const favorited = isFavorited(rowHarness, model)
                     const remembered = lookupRememberedEffort(effectiveEfforts, rowHarness, model)
-                    const sliderValue = active
+                    const preferredEffort = active
                       ? (viewingFavorites ? committedEffort : previewEffort) ?? remembered ?? model.defaultReasoningEffort
                       : remembered ?? model.defaultReasoningEffort
-                    const fixedEffort = levels.length < 2 && rowHarness === 'cursor' && model.defaultReasoningEffort !== undefined
+                    const sliderValue = rowHarness === 'kimi' && !levels.some(level => level.id === preferredEffort)
+                      ? model.defaultReasoningEffort : preferredEffort
+                    const fixedEffort = rowHarness === 'kimi' && levels.length === 1 ? levels[0]?.id
+                      : levels.length < 2 && rowHarness === 'cursor' && model.defaultReasoningEffort !== undefined
                       ? model.defaultReasoningEffort
                       : undefined
                     const hasFoot = levels.length >= 2 || fixedEffort !== undefined || viewingFavorites
                     const preview = () => insight.preview(key, {
                       ...insightIdentity(model, rowHarness), name: model.name, icon,
+                      ...(rowHarness === 'kimi' ? { kimi: model } : {}),
                     })
                     return (
                       <div key={key} className={css.modelRow} data-active={active} data-favorited={favorited} data-in-favorites={viewingFavorites}
@@ -1120,7 +1115,8 @@ export function HarnessSelector(
                               />
                             ) : fixedEffort !== undefined ? (
                               <span className={css.effortBadge} data-effort-tone={effortTone(fixedEffort)}>
-                                {effortLabel(fixedEffort, t)}
+                                {fixedEffort === 'on' && model.nativeFeatures?.includes('always_thinking')
+                                  ? t('insight.always_thinking') : effortLabel(fixedEffort, t)}
                               </span>
                             ) : null}
                           </div>

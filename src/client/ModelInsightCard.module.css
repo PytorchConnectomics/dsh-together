@@ -37,6 +37,8 @@
 .identity { display: grid; flex: 1 1 auto; min-width: 0; }
 .title { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .facts { overflow: hidden; color: var(--insight-caption); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.nativeInfo { display: grid; min-width: 0; gap: 4px; color: var(--insight-ink); overflow-wrap: anywhere; }
+.nativeInfo > :last-child { color: var(--insight-caption); font-size: 11px; }
 
 .summary {
   display: -webkit-box;
@@ -171,7 +173,7 @@
 
 .card[data-density='small'] .summary,
 .card[data-density='compact'] :is(.summary, .columns, .rows),
-.card[data-density='identity'] :is(.summary, .sections) { display: none; }
+.card[data-density='identity'] :is(.summary, .sections, .nativeInfo) { display: none; }
 .card[data-density='small'] { --chart-height: 48px; }
 .card[data-density='compact'] .section { gap: 0; }
 .card[data-density='identity'] { padding-block: 6px; }

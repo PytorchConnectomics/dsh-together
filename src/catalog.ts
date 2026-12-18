@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import type { ModelCatalogRefresh } from './invocations.ts'
 import { atomicWriteJson } from './state.ts'
+import { NATIVE_MODEL_FEATURES } from './contracts.ts'
 import type { ExternalHarnessId, HarnessModelInfo, HarnessReasoningEffort } from './contracts.ts'
 
 /** One resolved native catalog, either freshly probed or profile-configured. */
@@ -116,6 +117,7 @@ const effortSchema = z.object({ id: z.string().min(1), name: z.string(), descrip
 const modelSchema = z.object({
   id: z.string().min(1), name: z.string(), description: z.string().optional(), resolvedModel: z.string().optional(),
   providerId: z.string().optional(), contextWindow: z.number().positive().optional(),
+  nativeFeatures: z.array(z.enum(NATIVE_MODEL_FEATURES)).optional(),
   reasoningEfforts: z.array(effortSchema).optional(),
   reasoningModelAliases: z.array(z.object({ id: z.string().min(1), effort: z.string().min(1) })).optional(),
   defaultReasoningEffort: z.string().optional(),
@@ -126,6 +128,7 @@ const modelSchema = z.object({
   ...(row.resolvedModel === undefined ? {} : { resolvedModel: row.resolvedModel }),
   ...(row.providerId === undefined ? {} : { providerId: row.providerId }),
   ...(row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow }),
+  ...(row.nativeFeatures === undefined ? {} : { nativeFeatures: row.nativeFeatures }),
   ...(row.reasoningEfforts === undefined ? {} : { reasoningEfforts: row.reasoningEfforts }),
   ...(row.reasoningModelAliases === undefined ? {} : { reasoningModelAliases: row.reasoningModelAliases }),
   ...(row.defaultReasoningEffort === undefined ? {} : { defaultReasoningEffort: row.defaultReasoningEffort }),

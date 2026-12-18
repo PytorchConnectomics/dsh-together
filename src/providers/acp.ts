@@ -19,6 +19,7 @@ import { openAcpMcpHttp } from './acp-mcp-http.ts'
 import { resolveHostExecutable, WindowsCliWrapper } from './codex-launch.ts'
 import { resolveCursorLaunch, type CursorLaunch } from './cursor-launch.ts'
 import { readCursorCliQuota } from './cursor-quota.ts'
+import { kimiCatalog } from './kimi-catalog.ts'
 import { readStandaloneCliQuota } from './quota-cli.ts'
 import { acpToolDisplay, acpToolReady, mergeAcpTool, type AcpToolState } from './acp-tools.ts'
 
@@ -45,13 +46,14 @@ export interface AcpProduct {
   readonly name: string
   readonly command: string
   readonly argv: readonly string[]
+  readonly formElicitation?: true
 }
 
 /** GitHub Copilot CLI in local ACP mode (no TCP listener). */
 export const COPILOT_ACP: AcpProduct = { id: 'copilot', name: 'GitHub Copilot', command: 'copilot', argv: ['--acp', '--stdio'] }
 
 /** OpenCode's local ACP launcher, not the shared HTTP service. */
-export const OPENCODE_ACP: AcpProduct = { id: 'opencode', name: 'OpenCode', command: 'opencode', argv: ['acp'] }
+export const OPENCODE_ACP: AcpProduct = { id: 'opencode', name: 'OpenCode', command: 'opencode', argv: ['acp'], formElicitation: true }
 
 /** Google Antigravity CLI's native ACP server. */
 export const ANTIGRAVITY_ACP: AcpProduct = { id: 'antigravity', name: 'Antigravity', command: 'agy', argv: ['acp'] }
@@ -61,6 +63,9 @@ export const CURSOR_ACP: AcpProduct = { id: 'cursor', name: 'Cursor', command: '
 
 /** Grok Build's native ACP server, without background update checks in the child. */
 export const GROK_ACP: AcpProduct = { id: 'grok', name: 'Grok CLI', command: 'grok', argv: ['--no-auto-update', 'agent', 'stdio'] }
+
+/** Kimi Code CLI's multi-session ACP server, using its own account and provider configuration. */
+export const KIMI_ACP: AcpProduct = { id: 'kimi', name: 'Kimi Code', command: 'kimi', argv: ['acp'], formElicitation: true }
 
 /** Metadata for the selector without starting the CLI. */
 export function acpProviderInfo(product: AcpProduct, config: AcpProviderConfig): HarnessProviderInfo {
@@ -118,6 +123,19 @@ function contentText(value: unknown): string {
   return content?.type === 'text' && typeof content.text === 'string' ? content.text : ''
 }
 
+// Kimi sends rawInput only after approval. Its initial pending call carries the arguments as one JSON text block.
+function kimiPendingCall(update: Record<string, unknown>): Record<string, unknown> {
+  if (update.status !== 'pending' || update.rawInput != null || !Array.isArray(update.content) || update.content.length !== 1) return update
+  const block = acpObject(update.content[0])
+  if (block?.type !== 'content') return update
+  const text = contentText(block.content)
+  if (!text.trimStart().startsWith('{')) return update
+  let input: unknown
+  try { input = JSON.parse(text) }
+  catch { return update }
+  return acpObject(input) === undefined ? update : { ...update, rawInput: input }
+}
+
 export async function initializeAcp(connection: AcpConnection, signal: AbortSignal, cursorParameters = false, formElicitation = false): Promise<Record<string, unknown>> {
   const initialized = acpObject(await connection.request('initialize', {
     protocolVersion: 1, clientCapabilities: {
@@ -153,31 +171,39 @@ function optionValues(value: unknown): readonly unknown[] {
   })
 }
 
-async function selectAntigravityApprovalMode(
+async function selectDefaultApprovalMode(
+  product: AcpProduct,
   connection: AcpConnection,
   sessionId: string,
   opened: Record<string, unknown> | undefined,
   configured: Record<string, unknown> | undefined,
   signal: AbortSignal,
 ): Promise<void> {
-  // Keep Auto in the DSH answerer, not in Antigravity: native Auto can approve actions before ACP sees them.
+  // Keep Auto in the DSH answerer: native Auto can approve actions before ACP sees them.
+  const unavailable = `${product.name} did not offer its Default approval mode for this session.`
   const mode = configOption(configured, 'mode') ?? configOption(opened, 'mode')
   if (mode !== undefined) {
     if (mode.currentValue === 'default') return
     if (mode.type !== 'select' || !optionValues(mode.options).some(option => acpObject(option)?.value === 'default')) {
-      throw new Error('Antigravity did not offer its Default approval mode for this session.')
+      throw new Error(unavailable)
     }
     const response = acpObject(await connection.request('session/set_config_option', {
       sessionId, configId: mode.id, value: 'default',
     }, signal))
     const applied = configOption(response, 'mode')?.currentValue
-    if (applied !== undefined && applied !== 'default') throw new Error('Antigravity did not enter its Default approval mode.')
+    if ((applied !== undefined || product.id === 'kimi') && applied !== 'default') {
+      throw new Error(`${product.name} did not enter its Default approval mode.`)
+    }
     return
   }
   const legacy = acpObject(configured?.modes) ?? acpObject(opened?.modes)
-  if (legacy === undefined || legacy.currentModeId === 'default') return
+  if (legacy === undefined) {
+    if (product.id === 'kimi') throw new Error(unavailable)
+    return
+  }
+  if (legacy.currentModeId === 'default') return
   if (!Array.isArray(legacy.availableModes) || !legacy.availableModes.some(option => acpObject(option)?.id === 'default')) {
-    throw new Error('Antigravity did not offer its Default approval mode for this session.')
+    throw new Error(unavailable)
   }
   await connection.request('session/set_mode', { sessionId, modeId: 'default' }, signal)
 }
@@ -357,7 +383,7 @@ export class AcpManagedProvider implements HarnessProvider {
         throw new Error('ACP model discovery does not provide host capabilities')
       })
       void child.done.then(() => connection?.close(createLlmError('ACP process exited', 'FEDERATED_HARNESS_PROCESS_EXIT')), () => connection?.close(createLlmError('ACP process failed', 'FEDERATED_HARNESS_PROCESS_EXIT')))
-      await initializeAcp(connection, signal, this.product.id === 'cursor')
+      const initialized = await initializeAcp(connection, signal, this.product.id === 'cursor')
       if (this.product.id === 'cursor') {
         const quotaSignal = AbortSignal.any([this.catalogLifetime.signal, AbortSignal.timeout(this.config.startupTimeoutMs)])
         this.startQuota(() => readCursorCliQuota(this.ctx, launch.argv, { ...this.config, env: launch.env }, quotaSignal), quotaSignal)
@@ -371,6 +397,19 @@ export class AcpManagedProvider implements HarnessProvider {
       if (typeof opened?.sessionId !== 'string' || opened.sessionId.length === 0) throw new Error('ACP did not return a session ID')
       const id = this.product.id
       const models = catalogFromSession(id, opened)
+      // Kimi persists even an empty catalog probe. Only remove the session just created in this temporary cwd.
+      const sessions = acpObject(acpObject(initialized.agentCapabilities)?.sessionCapabilities)
+      if (id === 'kimi' && acpObject(sessions?.delete) !== undefined) {
+        await connection.request('session/delete', { sessionId: opened.sessionId }, signal).catch(error => {
+          signal.throwIfAborted()
+          this.ctx.logger?.debug('federated-harness: Kimi Code could not discard the catalog probe: %s', error instanceof Error ? error.name : 'unknown')
+        })
+      }
+      if (id === 'kimi') {
+        const enriched = await kimiCatalog(this.ctx, launch, cwd, models, signal, this.config.disposeGraceMs)
+        this.catalogLifetime.signal.throwIfAborted()
+        return enriched
+      }
       if (id === 'grok') {
         const cli = connection
         quotaOwnsProbe = this.startQuota(async () => grokQuota(await cli.request('_x.ai/billing', {}, signal)), signal, close)
@@ -521,18 +560,20 @@ export class AcpManagedProvider implements HarnessProvider {
           if (allow === undefined) return cancelled
           // The approval attaches to a visible call.
           const callId = `${prefix}:${call.toolCallId}`
+          const initialTitle = tools.get(callId)?.state.title
           showTool(callId, call, true)
           const state = tools.get(callId)!.state
           const display = acpToolDisplay(state, request.cwd)
           // ACP cannot remove a product's own subagent tool, so a member that
           // may not delegate refuses the launch when the product asks for it.
-          if (request.allowSubagents === false && display.name === 'subagent_task') {
+          const kimiAgent = this.product.id === 'kimi' && [initialTitle, state.title].some(title => title === 'Agent' || title === 'AgentSwarm')
+          if (request.allowSubagents === false && (display.name === 'subagent_task' || kimiAgent)) {
             this.ctx.logger?.info('federated-harness: %s member subagent launch refused by the delegation policy', this.product.name)
             return reject === undefined ? cancelled : { outcome: { outcome: 'selected', optionId: reject.optionId } }
           }
           try {
             const approved = await request.interaction.approve({
-              nativeCallId: callId, toolName: typeof call.title === 'string' ? call.title : 'ACP tool',
+              nativeCallId: callId, toolName: state.title ?? 'ACP tool',
               arguments: state.rawInput ?? display.arguments, signal: interactionSignal,
             })
             const chosen = approved ? allow : reject
@@ -542,7 +583,7 @@ export class AcpManagedProvider implements HarnessProvider {
             throw error
           }
         }
-        if (isRequest && method === 'elicitation/create' && this.product.id === 'opencode') {
+        if (isRequest && method === 'elicitation/create' && this.product.formElicitation) {
           if (interactionSignal === undefined || frame === undefined || frame.sessionId !== sessionId || frame.requestId != null || interactionSignal.aborted) return { action: 'cancel' }
           await confirmPromptAccepted()
           try { return await askAcpForm(frame, `${prefix}:form:${++formOrdinal}`, request.interaction.ask, interactionSignal) }
@@ -597,7 +638,7 @@ export class AcpManagedProvider implements HarnessProvider {
           await confirmPromptAccepted()
           const id = `${prefix}:${update.toolCallId}`
           const settled = update.status === 'completed' || update.status === 'failed'
-          showTool(id, update, settled)
+          showTool(id, kind === 'tool_call' && this.product.id === 'kimi' ? kimiPendingCall(update) : update, settled)
           const known = tools.get(id)!
           if (!known.done && settled) {
             known.done = true
@@ -612,7 +653,7 @@ export class AcpManagedProvider implements HarnessProvider {
       const model = request.model ?? this.config.model
       // Existing variant IDs still require Cursor's original variant mode.
       const cursorParameters = this.product.id === 'cursor' && !/\[[^\[\]]*\]$/u.test(model ?? '')
-      const initialized = await initializeAcp(connection, startup, cursorParameters, this.product.id === 'opencode')
+      const initialized = await initializeAcp(connection, startup, cursorParameters, this.product.formElicitation)
       const capabilities = acpObject(initialized.agentCapabilities)
       const supportsImages = acpObject(capabilities?.promptCapabilities)?.image === true
       if (request.images.length > 0 && !supportsImages) {
@@ -644,11 +685,16 @@ export class AcpManagedProvider implements HarnessProvider {
         if (typeof opened?.sessionId !== 'string' || opened.sessionId.length === 0) throw new Error('ACP did not return a session ID')
         sessionId = opened.sessionId
       } else {
-        const method = capabilities?.loadSession === true ? 'session/load'
-          : acpObject(sessionCapabilities?.resume) !== undefined ? 'session/resume' : undefined
+        // Kimi's load replays the entire transcript; DSH already has that history.
+        const resume = acpObject(sessionCapabilities?.resume) !== undefined
+        const method = resume && (this.product.id === 'kimi' || capabilities?.loadSession !== true) ? 'session/resume'
+          : capabilities?.loadSession === true ? 'session/load' : undefined
         if (method === undefined) throw new Error(`${this.product.name} did not advertise ACP session/load or session/resume; the existing thread was not replaced`)
         sessionId = request.binding.nativeSessionId
         opened = acpObject(await connection.request(method, { sessionId, ...sessionParams }, startup))
+        if (this.product.id === 'kimi' && opened?.sessionId !== undefined && opened.sessionId !== sessionId) {
+          throw new Error('Kimi Code returned a different session; the existing thread was not replaced.')
+        }
       }
       if (nativeRules !== undefined) request.onInstructions?.('rules', nativeRules.text)
       if (nativeSystemPrompt) for (const { text } of systemBlocks) request.onInstructions?.('system', text)
@@ -680,6 +726,9 @@ export class AcpManagedProvider implements HarnessProvider {
         } else {
           opened = acpObject(await connection.request('session/set_model', { sessionId, modelId: nativeModel }, startup))
         }
+        if (this.product.id === 'kimi' && configOption(opened, 'model')?.currentValue !== nativeModel) {
+          throw new Error('Kimi Code did not confirm the selected model.')
+        }
       }
       if (this.product.id === 'cursor' && !cursorParameters) effort = undefined
       if (effort !== undefined) {
@@ -695,11 +744,15 @@ export class AcpManagedProvider implements HarnessProvider {
           }
         }
         if (option.currentValue !== effort) {
-          opened = acpObject(await connection.request('session/set_config_option', { sessionId, configId: option.id, value: effort }, startup)) ?? opened
+          const applied = acpObject(await connection.request('session/set_config_option', { sessionId, configId: option.id, value: effort }, startup))
+          if (this.product.id === 'kimi' && reasoningOption('kimi', applied)?.currentValue !== effort) {
+            throw new Error('Kimi Code did not confirm the selected thinking level.')
+          }
+          opened = applied ?? opened
         }
       }
-      if (this.product.id === 'antigravity') {
-        await selectAntigravityApprovalMode(connection, sessionId, sessionOptions, opened, startup)
+      if (this.product.id === 'antigravity' || this.product.id === 'kimi') {
+        await selectDefaultApprovalMode(this.product, connection, sessionId, sessionOptions, opened, startup)
       }
       const turnBlocks = [request.structuredHandoff?.context, request.structuredHandoff?.userText ?? request.prompt]
         .filter((text): text is string => text !== undefined && text !== '')

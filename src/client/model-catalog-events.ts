@@ -29,6 +29,7 @@ export function ccSwitchAppToHarness(app: unknown): HarnessId | undefined {
     case 'zcode':
     case 'copilot':
     case 'opencode':
+    case 'kimi':
       return app
     case 'agy':
       return 'antigravity'

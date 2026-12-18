@@ -1,5 +1,5 @@
 ---
-description: "Orchestrate DSH, Codex, Claude Code, ZCode, and five ACP coding agents inside one DeepSeek Harness session with shared tools, context handoff, unified approvals, and cross-harness teamwork."
+description: "Orchestrate DSH, Codex, Claude Code, ZCode, and six ACP coding agents inside one DeepSeek Harness session with shared tools, context handoff, unified approvals, and cross-harness teamwork."
 kind: "package-bundle"
 ---
 
@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
   <img src="../assets/together-color.svg" width="56" height="56" alt="DSH Together icon" />
 </p>
 
-**DSH Together** (npm package: `dsh-harness-together`) is a multi-agent session router plugin for DeepSeek Harness. It unites **DSH, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, Antigravity, Cursor, and Grok CLI** inside a single durable DSH conversation timeline — driving each product's official runtime rather than flattening them into generic model APIs. Native subscriptions, session resumption, Hooks, Skills, and MCP servers remain intact while gaining smart cross-engine handoff, shared notes, DSH tool bridging, AI auto approval, and cross-harness team orchestration.
+**DSH Together** (npm package: `dsh-harness-together`) is a multi-agent session router plugin for DeepSeek Harness. It unites **DSH, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, Antigravity, Cursor, Grok CLI, and Kimi Code** inside a single durable DSH conversation timeline — driving each product's official runtime rather than flattening them into generic model APIs. Native subscriptions, session resumption, Hooks, Skills, and MCP servers remain intact while gaining smart cross-engine handoff, shared notes, DSH tool bridging, AI auto approval, and cross-harness team orchestration.
 
 ---
 
@@ -78,6 +78,7 @@ Loading the plugin does not pre-spawn external agent processes in the background
 | **Antigravity** | `antigravity` | ACP (`stdio`) | Google Antigravity official CLI | `agy acp` | Antigravity CLI sign-in |
 | **Cursor** | `cursor` | ACP (`stdio`) | Cursor official CLI | `agent acp` (or `cursor-agent`) | Cursor CLI account sign-in |
 | **Grok CLI** | `grok` | ACP (`stdio`) | xAI Grok official CLI | `grok --no-auto-update agent stdio` | Grok CLI account or API key |
+| **[Kimi Code](#kimi-code)** | `kimi` | ACP (`stdio`) | Official Kimi Code CLI | `kimi acp` | Run `/login` in the CLI or configure a model |
 
 > **One-click provider & MCP setup tip**: If you have not configured model providers, MCP servers, or Skills across Claude Code, Codex, OpenCode, and DeepSeek Harness yet, you can use the open-source desktop configurator **[CC-Switch](https://github.com/farion1231/cc-switch)** to manage them visually instead of hand-editing JSON / TOML / YAML files.
 
@@ -85,13 +86,13 @@ Loading the plugin does not pre-spawn external agent processes in the background
 
 Select an engine card in local **Settings → Agent Engine → General → Setup guide → Quick setup**. Choose **Detect and refresh** for an existing installation. Otherwise choose **Prepare automatically**, review the version and channel, then **Install this version**. Together downloads only after confirmation and selects a separate copy after version and protocol checks. It never changes PATH or overwrites an existing install. An unsuccessful check leaves the previous version active. If the handshake requires authentication, configure the official app or tool and choose **Recheck and activate**. Reopening the panel does not require a new download. Detection and model lists do not establish model access. CC Switch can also configure providers for Codex and Claude Code.
 
-Windows, macOS and Linux use available x64 or ARM64 builds. Managed installation does not invoke system npm, Node.js or Git. Archives require system tar; if it is missing, use the publisher’s instructions or specify an existing path. Linux builds also depend on libc. Cursor on Windows may need Git for Windows at runtime. ZCode still requires its desktop app.
+Windows, macOS and Linux use available x64 or ARM64 builds. Managed installation does not invoke system npm, Node.js or Git. Archives require system tar; if it is missing, use the publisher’s instructions or specify an existing path. Linux builds also depend on libc. On Windows, Cursor may need Git for Windows at runtime and Kimi Code requires its Git Bash shell. ZCode still requires its desktop app.
 
 Codex, Claude Code, Copilot, OpenCode and Grok check official npm for release metadata first. On network or HTTP failures, Together checks npm-signed metadata from npmmirror. Mirrors can lag: review the version on first install. If a newer managed version is active, Together shows both versions and keeps the current one. If Windows finds only a `.cmd` or `.bat` launcher, select a native `.exe` or a managed copy.
 
-After confirmation of a release from official npm, Together samples the same build from both sources and prefers the faster one. It verifies npm and Antigravity files against SHA-512. Where supported, it downloads parts in parallel and resumes interrupted parts within the same installation. Servers without range support and Cursor use whole-file downloads. The guide displays speed, bytes received and verification status.
+After confirmation of a release from official npm, Together samples the same build from both sources and prefers the faster one. It checks SHA-512 for npm and Antigravity files and SHA-256 for Kimi Code. Where supported, it downloads parts in parallel and resumes interrupted parts within the same installation. Servers without range support and Cursor use whole-file downloads. The guide displays speed, bytes received and verification status.
 
-The guide’s **Network diagnostics** checks npm, npmmirror, GitHub, Cursor and Antigravity separately. The last two checks cover the publisher’s release metadata and package URL, not the npm mirror. If a publisher is unreachable, reuse a local copy or specify its path. Reachability does not verify account or model access. **Advanced settings** offers automatic, system, manual and direct modes. Manual proxy addresses must use `http://host:port` without credentials. Select **General** at the top left to return to engine ordering, toggles, paths and new chat preferences.
+The guide’s **Network diagnostics** checks npm, npmmirror, GitHub, Cursor, Antigravity and Kimi Code separately. The last three checks cover the publisher’s release metadata and package URL, not the npm mirror. If a publisher is unreachable, reuse a local copy or specify its path. Reachability does not verify account or model access. **Advanced settings** offers automatic, system, manual and direct modes. Manual proxy addresses must use `http://host:port` without credentials. Select **General** at the top left to return to engine ordering, toggles, paths and new chat preferences.
 
 In automatic mode, public downloads honor the DSH proxy environment first. Otherwise Together checks the current macOS or Windows user’s fixed HTTPS proxy and domain exceptions. It does not execute PAC scripts or connect directly to SOCKS proxies. Use a manual HTTP proxy on those networks. This does not configure the engines or affect host downloads before Together is installed.
 
@@ -120,7 +121,7 @@ In automatic mode, public downloads honor the DSH proxy environment first. Other
 - **Model changes**: Together reads the personal providers configured in ZCode and adds metadata from ZCode's built-in registry. After adding a model to an existing API provider, refresh the model picker. ZCode 4.0's running core reloads the registry without restarting DSH.
 - **Models & Coding Plans**: Exposes personal provider models (`provider/model`) alongside authenticated official personal GLM Coding Plan models (trial gateway plans that reject static keys remain desktop-only).
 
-#### Five ACP Harnesses (`copilot` / `opencode` / `antigravity` / `cursor` / `grok`)
+#### Six ACP Harnesses (`copilot` / `opencode` / `antigravity` / `cursor` / `grok` / `kimi`)
 - **Runtime component**: Cursor and Antigravity need their official CLI (`agent` / `agy`), not just the desktop IDE. Prepare it in Settings and complete any account setup in the publisher’s tool.
 - **Detection and manual paths**: Reuse existing components. Windows and macOS also check the user’s `.local/bin`, plus `.opencode/bin` for OpenCode. When automatic preparation is available, the manual path editor starts collapsed. For an existing install, save the absolute path under **Runtime component → Set path manually** and restart DSH when prompted.
 - **Engine-specific behavior**:
@@ -130,6 +131,17 @@ In automatic mode, public downloads honor the DSH proxy environment first. Other
   - **Antigravity (`agy acp`)**: Selects native `Default` approval mode whenever advertised so DSH's unified permission policy and AI Auto Approval stay authoritative.
   - **Session resumption**: Native sessions resume automatically when the CLI advertises `session/load` or `session/resume`.
   - **Interrupted handoffs**: Native replies, tool activity, or a valid prompt response confirm receipt of the context before the turn finishes. After a later error or cancellation, the next message resumes that session without repeating the completed handoff. Allocating a thread or replaying history alone does not confirm receipt.
+
+<a id="kimi-code"></a>
+#### Kimi Code (`kimi acp`)
+
+1. Select **Kimi Code** in Quick setup and choose **Detect and refresh**. Together checks `PATH` and `.kimi-code/bin` in your home directory. You can also set the absolute path to `kimi` or `kimi.exe`. Windows requires Git Bash from [Git for Windows](https://github.com/MoonshotAI/kimi-code#install).
+2. If the CLI is missing, choose **Prepare automatically**. Together downloads the x64 or ARM64 executable for macOS, Windows or Linux (glibc) from Kimi’s official distribution and checks its SHA-256 against the release manifest without running an installer script.
+3. Start the detected `kimi` in a terminal and run `/login` or configure your own model. Refresh in Together, then use the composer’s model picker or `/harness kimi` to switch.
+
+Each model shows its own thinking options before you switch. Move a slider to select both the model and a level, such as Low, High, or Max, or Off and On. Models with fixed thinking show “Always thinking” instead of a slider. Hover over a row to see the context window, input capabilities, and model ID reported by the CLI. If the CLI lacks `kimi provider list --json`, the picker has only ACP metadata, which typically includes thinking options for the current model alone.
+
+Together hands off the conversation context when you switch to Kimi. On return, it prefers `session/resume` to continue the bound thread without replaying the transcript. DSH displays Kimi’s question forms and one-time permission requests. Choose interactive or automatic approval. Together requires Kimi’s native `Default` mode rather than using `Auto` or `YOLO` to bypass DSH review. DSH can review only the requests Kimi sends and cannot confine native tools to its file or network sandbox. Read-only, no-prompt and plan modes are not supported.
 
 ---
 
@@ -158,8 +170,8 @@ Run `/harness` to see the current binding, mode, model and available catalogs. S
 /harness effort <level|@native>
 ```
 
-- **Supported `<id>` values**: `dsh`, `codex`, `claude`, `zcode`, `copilot`, `opencode`, `antigravity`, `cursor`, `grok`.
-- **Mode support**: `default` works across all 9 engines; `plan` mode is supported on `dsh`, `codex`, `claude`, and `zcode` (ACP engines currently support `default` mode only).
+- **Supported `<id>` values**: `dsh`, `codex`, `claude`, `zcode`, `copilot`, `opencode`, `antigravity`, `cursor`, `grok`, `kimi`.
+- **Mode support**: `default` works across all 10 engines; `plan` mode is supported on `dsh`, `codex`, `claude`, and `zcode` (ACP engines currently support `default` mode only).
 
 ### 3.3 Side-by-Side Model Information Cards
 
@@ -218,7 +230,7 @@ Every managed external harness and native DSH share durable notes backed by a li
 ### 4.3 Lightweight `@session` Mentions & `dsh_session_query`
 
 - With `lightweightSessionReferences: true` (default), `@session` mentions in user prompts pass a compact `@sessionId` pointer and retrieval hint instead of dumping full historical transcripts into the prompt.
-- All 9 engines can invoke **`dsh_session_query`**:
+- All 10 engines can invoke **`dsh_session_query`**:
   - `action: "search"`: Full-text search across conversations in the current working directory (filterable by `role: "user" | "assistant"`, returning session IDs, titles, message `seq`, and short excerpts).
   - `action: "read"`: Paged reading (up to 12 KiB per page) of any loadable session by exact `sessionId` across workspaces, supporting `throughSeq` anchoring and `nextCursor` pagination.
 
@@ -281,7 +293,7 @@ Root sessions and projected native children publish standard tool events; config
 
 ### 6.1 Configured Cross-Harness Specialist Roles
 
-In **Settings → Agent Engine → Team Members**, create reusable specialist templates backed by **DSH**, **Codex**, **Claude Code**, **ZCode**, or an ACP Harness (**GitHub Copilot**, **OpenCode**, **Antigravity**, **Cursor**, **Grok CLI**). A member may not launch the product's own subagents: Codex and Claude Code have them turned off, ZCode sessions are created without its `Agent` and `Task` tools, and an ACP member's launch is refused when the product asks permission for it. An ACP product that starts a subagent without asking cannot be stopped this way.
+In **Settings → Agent Engine → Team Members**, create reusable specialist templates backed by **DSH**, **Codex**, **Claude Code**, **ZCode**, or an ACP Harness (**GitHub Copilot**, **OpenCode**, **Antigravity**, **Cursor**, **Grok CLI**, **Kimi Code**). A member may not launch the product's own subagents: Codex and Claude Code have them turned off, ZCode sessions are created without its `Agent` and `Task` tools, and an ACP member's launch is refused when the product asks permission for it. An ACP product that starts a subagent without asking cannot be stopped this way.
 
 - **Per-role configuration**: Set display name, role description, backing harness, model, reasoning effort, allowed tools, concurrency cap, and system instructions. The picker follows DSH model-registry changes and shares native catalog refresh results with Harness settings and the conversation picker. Opening an external role rechecks its catalog; externally managed CLIs do not continuously push catalog changes. A saved model missing from a successful catalog remains selected but marked unavailable until you replace it.
 - **Lead-agent delegation tools**: When authorized to delegate, any lead agent can call:
@@ -289,6 +301,7 @@ In **Settings → Agent Engine → Team Members**, create reusable specialist te
   - `spawn_team_member`: Launch a continuable child agent that notifies the lead upon completion.
   - `get_team_member_output` / `send_message` / `interrupt_team_member`: Read paged output, send follow-up instructions, or interrupt an active child turn.
   - `team_task_create` / `list` / `get` / `update`: Coordinate task dependencies and advisory `write_scopes` on the CAS-protected shared Team task board.
+- **Kimi Code members**: Explicitly choose **Automatic approval** in the member settings. Child sessions cannot answer native approval requests by default, and Together does not enable approval on your behalf. Kimi Code can lead a team or serve as a regular member, but it does not support `task-only`.
 - **Blind-review isolation (`contextMode: "task-only"`)**: Passing `contextMode: "task-only"` to `spawn_team_member` runs the child on an isolated text-only route with zero workspace file access or tools — ideal for blind manuscript/code review or unbiased ranking.
 
 A native member’s chat shows narration and tool calls in order. Each call uses the card the Desktop registered for that tool, the same card a root-session call gets, so a read file opens from its card and edits show their diff; a tool without a registered card, or a card that cannot render a recorded call, keeps a plain row with expandable argument and result previews. Verified shared results retain original content and metadata; other native cards use the common metadata derivation. Opening a running turn shows its current progress without waiting for another assistant message. Reopening a completed turn shows the recorded process. DSH displays calls the native Harness already handled; it does not run them again.
@@ -300,7 +313,7 @@ Native permission requests send the attempted action supplied by the Harness to 
 Even without configured team templates, whenever an external harness spawns its **own native subagents**, DSH Together automatically projects them into DSH's native workspace UI:
 
 - **Visual Task Management Tree**: Native subagents spawned by Claude Code (`Agent` / `Task` calls) and Codex appear live as child nodes inside DSH's right-sidebar **Task Management Tree**, displaying parent-child topology, active tool status, and summaries.
-- **Per-product coverage**: Claude Code subagents stream into their child session. Codex subagent threads are read from the rollout store while the parent turn runs (every 1.5 seconds) and their calls use the same DSH cards as live Codex items. ZCode relays a subagent's calls into the parent session, where they appear inline. ACP Harnesses (Antigravity, Cursor, OpenCode, GitHub Copilot, Grok) report only the launching call and its result, so a recognized launch is shown as a `subagent_task` card in the subagent group without the subagent's own steps.
+- **Per-product coverage**: Claude Code subagents stream into their child session. Codex subagent threads are read from the rollout store while the parent turn runs (every 1.5 seconds) and their calls use the same DSH cards as live Codex items. ZCode relays a subagent's calls into the parent session, where they appear inline. ACP Harnesses (Antigravity, Cursor, OpenCode, GitHub Copilot, Grok, Kimi Code) report only the launching call and its result, so a recognized launch is shown as a `subagent_task` card in the subagent group without the subagent's own steps.
 - **Background Jobs bar**: Claude Code background tasks and `Monitor` jobs synchronize live into DSH's **Background Jobs** panel with elapsed runtime and one-click cancellation.
 
 
@@ -366,10 +379,10 @@ Most everyday settings can be configured live in **Settings → Agent Engine**. 
 | **`zcode.enabled`** | `boolean` | `true` | Expose ZCode in the model picker. |
 | **`zcode.binary` / `zcode.home`** | `string` | Auto-probed | Explicit path to `zcode.cjs` or the `.zcode` installation root. |
 | **`zcode.codingPlanQuota`** | `false \| { platform, apiKeyEnv, timeoutMs? }` | Auto-detected | Disable plan quota lookup (`false`) or specify `bigmodel` / `zai` + `DSH_*_KEY` env var. |
-| **`<acp>.enabled`** | `boolean` | `true` (shown when installed) | Applies to `copilot`, `opencode`, `antigravity`, `cursor`, `grok`. Explicit `false` locks it off. |
+| **`<acp>.enabled`** | `boolean` | `true` (shown when installed) | Applies to `copilot`, `opencode`, `antigravity`, `cursor`, `grok`, `kimi`. Explicit `false` locks it off. |
 | **`<acp>.binaryPath`** | `string` | Resolved from `PATH` | Absolute path to the vendor CLI binary. |
 | **`<acp>.model`** | `string` | Native CLI default | Optional default model ID override. |
-| **`<acp>.startupTimeoutMs`** | `number` | `15000` | ACP handshake and session startup timeout in ms. |
+| **`<acp>.startupTimeoutMs`** | `number` | `45000` for Kimi Code, `15000` otherwise | ACP handshake and session startup timeout in ms. |
 | **`<acp>.steerCancelTimeoutMs`** | `number` | `10000` | Timeout in ms waiting for `session/cancel` during mid-turn steering. |
 | **`cursor.quotaWarmupMs`** | `number` | `5000` | Warmup delay in ms before submitting `/usage` in background Cursor quota probes. |
 | **`<harness>.env`** | `Record<string, string>` | `{}` | Extra environment variables passed to the managed child process after credential scrubbing. |

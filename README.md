@@ -6,7 +6,7 @@
 
 ### **换引擎，不换对话 · 在一个界面里调度所有编程智能体**
 
-把 **DeepSeek Harness、Codex、Claude Code、ZCode、GitHub Copilot、OpenCode、Antigravity、Cursor、Grok CLI** 聚合到同一条对话里，共享生态、无缝接力、统一审批、组队协作。
+把 **DeepSeek Harness、Codex、Claude Code、ZCode、GitHub Copilot、OpenCode、Antigravity、Cursor、Grok CLI、Kimi Code** 聚合到同一条对话里，共享生态、无缝接力、统一审批、组队协作。
 
 <p>
   <strong>简体中文</strong> ·
@@ -20,13 +20,13 @@
 <p>
   <a href="https://www.npmjs.com/package/dsh-harness-together"><img src="https://img.shields.io/npm/v/dsh-harness-together?style=flat-square&color=6366f1&label=npm" alt="npm version" /></a>
   <img src="https://img.shields.io/badge/DeepSeek%20Harness-Plugin-6366f1?style=flat-square" alt="DeepSeek Harness 插件" />
-  <img src="https://img.shields.io/badge/Native%20Agents-9%20Engines-10b981?style=flat-square" alt="9 大原生智能体引擎" />
+  <img src="https://img.shields.io/badge/Native%20Agents-10%20Engines-10b981?style=flat-square" alt="10 大原生智能体引擎" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT 许可" /></a>
 </p>
 
 <br />
 
-<img src="assets/working-harnesses.gif" alt="9 大原生引擎专属工作动效轮播展示（跳动、旋转、呼吸）" width="92%" />
+<img src="assets/working-harnesses.gif" alt="原生引擎专属工作动效轮播展示（跳动、旋转、呼吸）" width="92%" />
 
 <br />
 <br />
@@ -102,7 +102,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>🌐 一处调度所有智能体，共享 DSH 生态</h3>
-      <p>在熟悉的 DeepSeek Harness 桌面端统一驾驭 <strong>9 大原生编程智能体</strong>。一键把 DSH 的插件、工具与技能共享给外部引擎，同时 100% 保留各家原生运行时、账号订阅、Hooks 与 MCP。</p>
+      <p>在熟悉的 DeepSeek Harness 桌面端统一驾驭 <strong>10 大原生编程智能体</strong>。一键把 DSH 的插件、工具与技能共享给外部引擎，同时 100% 保留各家原生运行时、账号订阅、Hooks 与 MCP。</p>
     </td>
     <td width="50%" valign="top">
       <h3>🔗 多智能体无缝接力，上下文不断线</h3>
@@ -123,7 +123,7 @@
 
 <br />
 
-## 支持的 9 大原生引擎
+## 支持的 10 大原生引擎
 
 <div align="center">
 <table>
@@ -137,26 +137,29 @@
     <td align="center" width="96"><img src="assets/icons/antigravity.svg" width="40" height="40" alt="Antigravity" /><br /><sub><strong>Antigravity</strong></sub></td>
     <td align="center" width="96"><img src="assets/icons/cursor.svg" width="40" height="40" alt="Cursor" /><br /><sub><strong>Cursor</strong></sub></td>
     <td align="center" width="96"><img src="assets/icons/grok.svg" width="40" height="40" alt="Grok CLI" /><br /><sub><strong>Grok CLI</strong></sub></td>
+    <td align="center" width="96"><img src="assets/icons/kimi.svg" width="40" height="40" alt="Kimi Code" /><br /><sub><strong>Kimi Code</strong></sub></td>
   </tr>
 </table>
 </div>
+
+[Kimi Code 接入指南](docs/README.zh.md#kimi-code)：在「快速接入」检测或安装 `kimi`，在 CLI 中登录后，从模型选择器切换，或输入 `/harness kimi`。
 
 ---
 
 ## 界面亮点聚焦
 
-### 1. 9 引擎统一选择器、侧边模型信息卡与悬停套餐额度
-点开输入框右下角的统一选择器（或输入 `/harness`），即可在一处切换 9 大引擎、模型与思考深度；悬停任意模型自动弹出**侧边模型信息卡**（支持**综合 / 编程 / Agent / 文本**四类榜单排名与当前引擎内相对成本对比），移至底部额度环还能查看多窗口剩余百分比与精确重置日期。
+### 1. 10 引擎统一选择器、侧边模型信息卡与悬停套餐额度
+点开输入框右下角的统一选择器（或输入 `/harness`），即可在一处切换 10 大引擎、模型与思考深度；悬停任意模型自动弹出**侧边模型信息卡**（支持**综合 / 编程 / Agent / 文本**四类榜单排名与当前引擎内相对成本对比），移至底部额度环还能查看多窗口剩余百分比与精确重置日期。
 
 <p align="center">
-  <img src="assets/demo-picker-tour.gif" alt="9 大原生引擎与侧边模型能力/相对成本信息卡巡礼演示" width="96%" />
+  <img src="assets/demo-picker-tour.gif" alt="原生引擎与侧边模型能力/相对成本信息卡巡礼演示" width="96%" />
 </p>
 
 <table>
   <tr>
     <td width="58%" valign="top">
-      <img src="assets/focus-model-picker.png" alt="聚焦展示：GPT-6.2-Sol 侧边模型信息卡与 9 引擎统一选择器" width="100%" />
-      <p align="center"><strong>9 引擎选择器与侧边模型信息卡</strong><br /><sub>同屏查看上下文窗口、四维能力榜单排名、相对成本与思考深度。</sub></p>
+      <img src="assets/focus-model-picker.png" alt="聚焦展示：GPT-6.2-Sol 侧边模型信息卡与 引擎统一选择器" width="100%" />
+      <p align="center"><strong>10 引擎选择器与侧边模型信息卡</strong><br /><sub>同屏查看上下文窗口、四维能力榜单排名、相对成本与思考深度。</sub></p>
     </td>
     <td width="42%" valign="top">
       <img src="assets/focus-picker-quota.png" alt="聚焦展示：底部套餐额度环与悬停多窗口重置时间浮层" width="100%" />
@@ -206,8 +209,8 @@ Codex 完成源码修改并跑通 `npm test`，紧接着切回 DSH 在原对话�
       <p align="center"><strong>外观、图表与工作动效</strong><br /><sub>自定义额度环/进度条、模型卡样式与跳动/旋转/呼吸动效。</sub></p>
     </td>
     <td width="33%" valign="top">
-      <img src="assets/focus-settings-engines.png" alt="聚焦展示：9 引擎启停与拖拽排序设置" width="100%" />
-      <p align="center"><strong>引擎管理与拖拽排序</strong><br /><sub>一键启停 9 大引擎，拖拽调整展示顺序。</sub></p>
+      <img src="assets/focus-settings-engines.png" alt="聚焦展示：引擎启停与拖拽排序设置" width="100%" />
+      <p align="center"><strong>引擎管理与拖拽排序</strong><br /><sub>一键启停 10 大引擎，拖拽调整展示顺序。</sub></p>
     </td>
     <td width="33%" valign="top">
       <img src="assets/focus-handoff-tools.png" alt="聚焦展示：交接策略与 DSH 工具共享目录" width="100%" />

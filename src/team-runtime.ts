@@ -11,7 +11,7 @@ import { changeTemplate, getTemplate, templateReference, templateMutation } from
 import { TaskOnlyRequests, taskOnlyRoute } from './team-isolation.ts'
 import { TeamHarnessAdapter } from './team-adapter.ts'
 import { applyMemberPermission, officialMemberServices, selectMemberModel } from './team-official.ts'
-import { memberInstructions, memberTask, DEFAULT_MEMBER_MAX_PARALLEL, INTERRUPT_MEMBER_TOOL, MEMBER_TOOLS, TEMPLATE_TOOLS, TEAM_PROVIDER, resolveTeamMember, teamContextModeSchema, type TeamContextMode, type TeamMemberSnapshot, type TeamPermissionMode } from './team-settings.ts'
+import { memberInstructions, memberTask, DEFAULT_MEMBER_MAX_PARALLEL, INTERRUPT_MEMBER_TOOL, MEMBER_TOOLS, TEMPLATE_TOOLS, TEAM_PROVIDER, resolveTeamMember, supportsMemberPermission, teamContextModeSchema, type TeamContextMode, type TeamMemberSnapshot, type TeamPermissionMode } from './team-settings.ts'
 import { isFederatedMember, loggedMemberSnapshot } from './team-launch-log.ts'
 import type { FederatedHarnessRuntime } from './runtime.ts'
 import { systemPromptFor } from './system-prompts.ts'
@@ -244,6 +244,9 @@ export class ConfiguredMembers {
         signal.throwIfAborted()
       }
       if (member.harness !== 'dsh' && this.runtime.provider(member.harness) === undefined) throw new Error(`Harness is disabled or unavailable: ${member.harness}`)
+      if (!supportsMemberPermission(member.harness, member.permissionMode)) {
+        throw new Error('Select Automatic approval for this Kimi Code member in Team settings before launching it.')
+      }
       const inherited = this.snapshot(agent)
       const snapshot: TeamMemberSnapshot = {
         schema: 'dsh.team-member.v1',

@@ -292,11 +292,23 @@ function liveChild(f: Awaited<ReturnType<typeof fixture>>, id: string, parent = 
 }
 
 describe('configured member official integration seam', () => {
-  it.each(['claude', 'codex', 'dsh'] as const)('routes the saved effort to its owner for a %s member', async harness => {
+  it('does not create a Kimi child with an inherited or non-interactive permission policy', async () => {
     const f = await fixture()
-    const effort = 'medium'
+    f.runtime.register({ info: { id: 'kimi', name: 'Kimi Code', transport: 'managed-cli', capabilities: [], models: [] }, runTurn: f.nativeRun })
+    for (const permissionMode of [undefined, 'read-only', 'workspace-write', 'danger-full-access'] as const) {
+      const member = { ...role, harness: 'kimi' as const, model: 'mock-a', permissionMode }
+      writeRemoteBridgeSettings({ dshRemoteMode: 'native', team: { members: [member], allowSubagents: false } })
+      await expect(f.members.spawn(f.parent, role.id, 'Review src/.', new AbortController().signal)).rejects.toThrow('Automatic approval')
+    }
+    expect(f.subagents.requests).toHaveLength(0)
+  })
+
+  it.each(['claude', 'codex', 'dsh', 'kimi'] as const)('routes the saved effort to its owner for a %s member', async harness => {
+    const f = await fixture()
+    const effort = harness === 'kimi' ? 'on' : 'medium'
     const model = harness === 'codex' ? role.model : 'deepseek-v4.1-flash'
-    const member = { ...role, harness, model, effort, ...(harness === 'dsh' ? { provider: nativeRole.provider } : {}) }
+    const member = { ...role, harness, model, effort, ...(harness === 'dsh' ? { provider: nativeRole.provider } : {}),
+      ...(harness === 'kimi' ? { permissionMode: 'auto-approve' as const } : {}) }
     const observe = async (request: HarnessTurnRequest) => {
       request.emit({ type: 'tasks', todos: [{ content: 'Review member files', status: 'in_progress' }] })
       return result
@@ -304,10 +316,25 @@ describe('configured member official integration seam', () => {
     f.nativeRun.mockImplementation(observe)
     const nativeRun = vi.fn(observe)
     if (harness === 'claude') f.runtime.register({ info: { id: 'claude', name: 'Claude Code', transport: 'managed-cli', capabilities: [], models: [] }, runTurn: nativeRun })
-    writeRemoteBridgeSettings({ dshRemoteMode: 'native', team: { members: [member], allowSubagents: false } })
+    if (harness === 'kimi') {
+      f.runtime.register({ info: { id: 'kimi', name: 'Kimi Code', transport: 'managed-cli', capabilities: [], models: [] }, runTurn: nativeRun })
+      class Presets extends Service {
+        constructor() { super(f.ctx, 'permissionPresets') }
+        resolve() { return { sandbox: 'workspace-write', approval: 'ask' } }
+        current() { return 'auto-approve' }
+        set(session: Session) {
+          session.append('sandbox/mode', { mode: 'workspace-write', source: 'delegation' })
+          session.append('approval/policy', { policy: 'ask', source: 'delegation' })
+        }
+      }
+      new Presets()
+    }
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', ...(harness === 'kimi' ? { disabled: { kimi: false } } : {}),
+      team: { members: [member], allowSubagents: false } })
     const select = vi.fn<(selection: LlmCallConfig) => void>()
     f.subagents.afterPrepare = async id => {
       const session = Session.create(id, undefined, { ...f.parent.session.header, id, parentSession: f.parent.id, delegationDepth: 1 })
+      if (harness === 'kimi') session.append('approval/policy', { policy: 'never', source: 'delegation' })
       const child = { ...testAgent(f.ctx, session), model: { select } }
       f.agents.agents.set(id, child)
       await f.ctx.serial(child.ctx, 'agent/created', { agent: child, source: 'create' })
@@ -324,7 +351,10 @@ describe('configured member official integration seam', () => {
     expect(f.agents.agents.get(id)!.session.snapshotEvents().filter(event => event.type === 'todo/write').map(event => event.data.todos))
       .toEqual([[{ content: 'Review member files', status: 'in_progress' }]])
     expect(f.parent.session.snapshotEvents().some(event => event.type === 'todo/write')).toBe(false)
-    expect(harness === 'claude' ? nativeRun : f.nativeRun).toHaveBeenCalledWith(expect.objectContaining({ model, effort, prompt: 'Review src/.' }))
+    expect(harness === 'codex' ? f.nativeRun : nativeRun).toHaveBeenCalledWith(expect.objectContaining({ model, effort, prompt: 'Review src/.' }))
+    if (harness === 'kimi') expect(nativeRun.mock.calls[0]?.[0]).toMatchObject({
+      permission: { sandbox: 'workspace-write', approval: 'ask', autoApprove: true }, allowSubagents: false,
+    })
     expect(config.reasoningEffort).toBeUndefined()
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' }, replayState: { response: { request: { model, effort } } } })
   })

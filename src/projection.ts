@@ -6,6 +6,7 @@ import type { ZodType } from 'zod'
 import { z } from 'zod'
 import { TEAM_PROVIDER } from './team-settings.ts'
 import { memberLaunchFromMessage, memberLaunchInput } from './team-launch-log.ts'
+import { NATIVE_MODEL_FEATURES } from './contracts.ts'
 import type { FederatedSessionState } from './contracts.ts'
 import type {
   HarnessId,
@@ -65,6 +66,8 @@ const modelSchema = z.object({
   description: z.string().min(1).optional(),
   resolvedModel: z.string().min(1).optional(),
   providerId: z.string().min(1).optional(),
+  contextWindow: z.number().positive().optional(),
+  nativeFeatures: z.array(z.enum(NATIVE_MODEL_FEATURES)).optional(),
   reasoningEfforts: z.array(effortSchema).optional(),
   defaultReasoningEffort: z.string().min(1).optional(),
 }).strict()

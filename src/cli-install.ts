@@ -63,9 +63,12 @@ export function validateCliArchive(list: string, verbose: string): string[] {
 async function stage(id: CliHarnessId, asset: CliAsset, dir: string, tar: string | undefined, transfer: Parameters<typeof downloadCli>[2]): Promise<string | undefined> {
   const { signal } = transfer
   if (asset.format === 'executable') {
-    const executable = join(dir, 'payload', 'agy.exe')
-    await mkdir(join(dir, 'payload'))
+    const [name] = asset.entries
+    if (!name || !safeMember(name) || basename(name) !== name) throw new Error('Invalid CLI executable name')
+    const executable = join(dir, 'payload', name)
+    await mkdir(join(dir, 'payload'), { mode: 0o700 })
     await downloadCli(asset, executable, transfer)
+    if (process.platform !== 'win32') await chmod(executable, 0o700)
     return executable
   }
   if (tar === undefined) return

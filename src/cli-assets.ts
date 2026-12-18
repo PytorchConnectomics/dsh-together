@@ -10,6 +10,7 @@ export const cliChannels = {
   copilot: { url: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli', name: 'npm · @github/copilot', npm: '@github/copilot' },
   opencode: { url: 'https://opencode.ai/docs/cli/', name: 'npm · @opencode/cli', npm: '@opencode/cli' },
   grok: { url: 'https://docs.x.ai/developers/build/agent-tools/grok-cli', name: 'npm · @xai-official/grok', npm: '@xai-official/grok' },
+  kimi: { url: 'https://github.com/MoonshotAI/kimi-code#install', name: 'Moonshot AI · Kimi Code' },
   antigravity: { url: 'https://antigravity.google/docs/cli', name: 'Google · Antigravity' },
   cursor: { url: 'https://cursor.com/docs/cli/installation', name: 'Cursor · Official CLI' },
 } as const satisfies Record<CliHarnessId, { url: string; name: string; npm?: string }>
@@ -40,6 +41,7 @@ export function localPlatform(): CliPlatform | undefined {
 export interface CliAsset {
   readonly url: string
   readonly version: string
+  readonly sha256?: string
   readonly sha512?: string
   readonly format: 'archive' | 'executable'
   /** Exact archive paths, or a filename one level under the Cursor package directory. */
@@ -184,6 +186,20 @@ export async function resolveCliAsset(id: CliHarnessId, host: CliPlatform, signa
   }
   if (musl) return
   const windows = platform === 'win32'
+  if (id === 'kimi') {
+    const base = 'https://cdn.kimi.com/kimi-code'
+    const version = semver.parse((await read(`${base}/latest`)).trim())
+    const release = `${base}/binaries/${version}`
+    const target = `${platform}-${arch}`
+    const suffix = windows ? '.exe' : ''
+    const manifest = z.object({ version: z.literal(version), platforms: z.record(z.string(), z.unknown()) })
+      .parse(JSON.parse(await read(`${release}/manifest.json`)))
+    if (!Object.hasOwn(manifest.platforms, target)) return
+    const { filename, checksum } = z.object({
+      filename: z.literal(`kimi-code-${target}${suffix}`), checksum: z.string().regex(/^[\da-f]{64}$/iu),
+    }).parse(manifest.platforms[target])
+    return { version, url: `${release}/${filename}`, sha256: checksum.toLowerCase(), format: 'executable', entries: [`kimi${suffix}`] }
+  }
   const script = await read(`https://cursor.com/install${windows ? '?win32=true' : ''}`)
   // Read a data value from the publisher's installer. Never execute the installer itself.
   const pattern = windows

@@ -7,6 +7,19 @@ const cli = 'E:\\New CLI\\opencode.exe'
 const canExecute = async (file: string) => file === cli
 
 describe('Windows PATH lookup', () => {
+  it.each([
+    ['darwin', '/Users/example', '/Users/example/.kimi-code/bin/kimi'],
+    ['linux', '/home/example', '/home/example/.kimi-code/bin/kimi'],
+    ['win32', 'C:\\Users\\Example Name', 'C:\\Users\\Example Name\\.kimi-code\\bin\\kimi.exe'],
+  ] as const)('finds the official Kimi installation on %s without bypassing explicit paths', async (platform, home, executable) => {
+    const machine = { platform, env: platform === 'win32' ? { USERPROFILE: home } : { HOME: home } }
+    const available = async (file: string) => file === executable
+    const persisted = async () => ''
+    await expect(resolveHostExecutable('kimi', undefined, {}, machine, available, persisted)).resolves.toEqual({ source: 'path', executable })
+    await expect(resolveHostExecutable('kimi', undefined, { PATH: '' }, machine, available, persisted)).rejects.toThrow('not found')
+    await expect(resolveHostExecutable('kimi', executable, { PATH: '' }, machine, available, persisted)).resolves.toEqual({ source: 'explicit', executable })
+  })
+
   it('rechecks persisted PATH after a miss and does not mutate the inherited environment', async () => {
     const readPath = vi.fn<() => Promise<string>>()
       .mockResolvedValueOnce('C:\\Windows\\System32;relative')

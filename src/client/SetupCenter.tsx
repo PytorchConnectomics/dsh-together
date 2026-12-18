@@ -12,11 +12,12 @@ import { CliInstallControl } from './CliInstallControl.tsx'
 import type { ModelState, RuntimeState } from './HarnessManagePanel.tsx'
 import { harnessIcon } from './icons.ts'
 import { Mark } from './Mark.tsx'
+import { runtimeAccountHint } from './RuntimeComponentSection.tsx'
 import type { HarnessSettingsModel } from './settingsState.ts'
 import css from './SetupCenter.module.css'
 import rows from './SettingsRows.module.css'
 
-const quickOrder: readonly HarnessId[] = ['dsh', 'codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'antigravity', 'grok']
+const quickOrder: readonly HarnessId[] = ['dsh', 'codex', 'claude', 'zcode', 'copilot', 'opencode', 'cursor', 'antigravity', 'grok', 'kimi']
 const views = ['quick', 'diagnostics', 'advanced'] as const
 type View = typeof views[number]
 type T = PropsLocale<'federatedHarness'>['t']
@@ -178,7 +179,7 @@ export function SetupCenter({ t, model, order, runtimes, catalogs, disabled, pro
           detail={blocked || inspection?.failed ? summary(id) : available ? id === 'dsh' ? t('setup.builtin') : [t('setup.detected'), runtime?.version].filter(Boolean).join(' · ')
             : runtime?.windowsWrapper ? t('manage.wrapperHint') : id === 'zcode' ? t('setup.zcode') : missing ? t('setup.prepareHint') : summary(id)}
           label={t(available ? 'setup.reuseStatus' : missing && !blocked ? 'setup.pending' : 'setup.unchecked')} />
-        <Check title={t('setup.account')} detail={t(id === 'dsh' ? 'setup.dshAccount' : id === 'codex' || id === 'claude' ? 'manage.accountConfig' : 'manage.accountOfficial')}
+        <Check title={t('setup.account')} detail={t(id === 'dsh' ? 'setup.dshAccount' : runtimeAccountHint(id))}
           state={auth ? 'warning' : 'idle'} label={t(auth ? 'setup.authNeeded' : 'setup.external')} />
         {catalog && !catalog.invalidated && <Check title={t('setup.models')} state={checking ? 'ongoing' : found ? 'done' : 'warning'}
           detail={catalog.failed ? t(auth ? 'manage.modelsAuthRequired' : 'manage.modelsError') : found ? t('setup.listHint') : t('setup.serviceHint')}
@@ -200,7 +201,7 @@ export function SetupCenter({ t, model, order, runtimes, catalogs, disabled, pro
         <h4 className={css.heading}>{t('setup.inspect')}</h4>
         {environment}
         <Check title={t('setup.proxyTitle')} detail={proxyText} state={proxyTone} label={report ? t(`setup.mode.${report.choice.mode}`) : t('setup.unchecked')} />
-        {(['npm', 'mirror', 'github', 'cursor', 'antigravity'] as const).map(key => {
+        {(['npm', 'mirror', 'github', 'cursor', 'antigravity', 'kimi'] as const).map(key => {
           const ok = failed ? undefined : report?.checks?.[key]
           return <Check key={key} title={t(`setup.${key}`)} detail={t(`setup.${key}Hint`)} state={busy ? 'ongoing' : ok === undefined ? 'idle' : ok ? 'done' : 'warning'}
             label={t(busy ? 'manage.runtimeChecking' : ok === undefined ? 'setup.unchecked' : ok ? 'setup.reachable' : 'setup.unreachable')} />
