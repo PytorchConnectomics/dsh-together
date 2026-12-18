@@ -45,6 +45,16 @@
   <tr>
     <td width="64%" valign="top">
       <details open>
+        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.20"><code>v0.1.20</code></a> · 新增 Kimi Code，修复手动修改引擎路径不生效的问题</strong></summary>
+        <p><strong><a href="docs/README.zh.md#kimi-code">Kimi Code</a>（<a href="https://github.com/shkzhang/dsh-together/issues/6">#6</a>）</strong>：在「快速接入」检测或安装 <code>kimi</code>，在 CLI 中登录后，通过模型选择器或 <code>/harness kimi</code> 切换。Kimi 能接收当前对话的上下文，切回来时续接原生会话。你可以在 DSH 中审批工具请求；作为团队成员使用时，需在成员设置中明确选择「自动审批」。</p>
+        <ul>
+          <li><strong>模型信息</strong>：选择前就能查看 CLI 提供的上下文容量、输入能力和思考档位。固定开启思考的模型显示「始终思考」。</li>
+          <li><strong>路径检测（<a href="https://github.com/shkzhang/dsh-together/issues/7">#7</a>）</strong>：编辑路径后点「检测并刷新」即可保存并检测新程序，新连接无需重启。Windows 上的 Antigravity 请选择 <code>agy.exe</code>，不要选择桌面程序 <code>Antigravity.exe</code>。</li>
+          <li><strong>慢速下载</strong>：安装超过五分钟时，保持面板打开即可继续查看结果，无需重复下载。</li>
+        </ul>
+      </details>
+      <hr />
+      <details open>
         <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · 新增智能界面、快速接入引擎与工具审批修复</strong></summary>
         <p><strong>智能界面（<a href="https://www.npmjs.com/package/@harness-together/intelligent-ui"><code>@harness-together/intelligent-ui</code></a>）</strong>让你直接在回答里看图表、读 SVG 示意图，还能用滑块和按钮操作 OpenUI 或交互式 HTML。</p>
         <p>在<strong>设置 → 智能体引擎 → 扩展功能</strong>中安装并启用「智能界面」，然后试着问：</p>
@@ -58,7 +68,7 @@
         <p><a href="https://github.com/shkzhang/dsh-together/issues/new/choose">反馈问题、提出建议或获取帮助</a>。请先选择类别，用中文或英文填写，并移除日志和截图中的敏感信息。</p>
       </details>
       <hr />
-      <details open>
+      <details>
         <summary><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>扩展功能上新「增强目标」与「智能标题」+ 富文本配图介绍</strong></summary>
         <p>前往 <strong>设置 → 智能体引擎 → 扩展功能</strong> 即可查看各扩展的<strong>富文本图文介绍</strong>（支持配图切换与放大预览）并一键安装或管理：</p>
         <ul>

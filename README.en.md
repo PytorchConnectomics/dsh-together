@@ -45,6 +45,16 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
   <tr>
     <td width="64%" valign="top">
       <details open>
+        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.20"><code>v0.1.20</code></a> · Kimi Code support and a fix for manual engine paths</strong></summary>
+        <p><strong><a href="docs/README.md#kimi-code">Kimi Code</a> (<a href="https://github.com/shkzhang/dsh-together/issues/6">#6</a>)</strong>: Detect or install <code>kimi</code> in Quick setup, sign in through the CLI, then switch with the model picker or <code>/harness kimi</code>. Kimi receives the conversation context and resumes its native session when you return. Review tool requests in DSH. To use Kimi as a team member, explicitly select Automatic approval in its member settings.</p>
+        <ul>
+          <li><strong>Model details</strong>: See the context window, input capabilities and thinking levels reported by the CLI before choosing a model. Models with fixed thinking show “Always thinking”.</li>
+          <li><strong>Path detection (<a href="https://github.com/shkzhang/dsh-together/issues/7">#7</a>)</strong>: Edit a path and choose Detect and refresh to save and check the new executable. New connections use it without a restart. For Antigravity on Windows, select <code>agy.exe</code>, not the desktop app <code>Antigravity.exe</code>.</li>
+          <li><strong>Slow downloads</strong>: If installation takes more than five minutes, leave the panel open to see the result without starting another download.</li>
+        </ul>
+      </details>
+      <hr />
+      <details open>
         <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · Introducing Intelligent UI, quick setup and a tool approval fix</strong></summary>
         <p><strong>Intelligent UI (<a href="https://www.npmjs.com/package/@harness-together/intelligent-ui"><code>@harness-together/intelligent-ui</code></a>)</strong> puts charts and SVG diagrams right in your answers. Use sliders and buttons to explore OpenUI or interactive HTML without leaving the conversation.</p>
         <p>Install and enable Intelligent UI under <strong>Settings → Agent engines → Extensions</strong>, then try asking:</p>
@@ -58,7 +68,7 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
         <p><a href="https://github.com/shkzhang/dsh-together/issues/new/choose">Report a bug, suggest a feature or get help</a>. Choose a category and write in English or Chinese. Remove sensitive data from logs and screenshots before posting.</p>
       </details>
       <hr />
-      <details open>
+      <details>
         <summary><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>New Extensions: Goal Plus &amp; Smart Titles + Rich Extension Overviews</strong></summary>
         <p>Open <strong>Settings → Agent engines → Extensions</strong> to browse <strong>rich-text overviews with zoomable theme-adaptive illustrations</strong> and install or configure official extensions in one click:</p>
         <ul>
