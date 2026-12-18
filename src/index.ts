@@ -54,7 +54,8 @@ import {
 } from './auto-approve.ts'
 import { registerControlRoutes } from './control-routes.ts'
 import { DEFAULT_MODEL_INSIGHTS_REFRESH_HOURS, MODEL_INSIGHTS_MIN_REFRESH_HOURS } from './model-insight-store.ts'
-import { DEFAULT_GATED_TOOL_PREFIXES, actionText, gatedTool, isEffectfulTool, requestReview, requiresHostToolReview } from './tool-gate.ts'
+import { DEFAULT_GATED_TOOL_PREFIXES, actionText, gatedTool, isEffectfulTool, isInheritedDefinition, requestReview, requiresHostToolReview } from './tool-gate.ts'
+import { scopeChainOf } from '@deepseek-ai/dsh-scope'
 import type {} from '@deepseek-ai/dsh-tools'
 import { registerWorkflowSkills } from './managed-skills.ts'
 import {
@@ -835,15 +836,34 @@ export function apply(ctx: Context, config: Config = {}): void {
       ),
       'federated-harness: native notes tools',
     )
-    const mandatoryReview = (name: string, agent?: Agent) => {
-      const global = toolCtx.tools.get(name)
-      const unclassified = requiresHostToolReview(name, global !== undefined && toolCtx.tools.get(name, agent) === global)
-      return { unclassified, required: unclassified || gatedTool(name, resolved.gatedToolPrefixes) }
+    // The call's own definition decides classification; a registry that does not carry it falls back to a lookup.
+    interface ReviewCall {
+      readonly name: string
+      readonly agent?: Agent
+      readonly definition?: unknown
+    }
+    const lookupDefinition = (name: string, scope?: object): unknown => {
+      try {
+        return toolCtx.tools.get(name, scope)
+      } catch {
+        // An unavailable or ambiguous registry must not classify a call as host-governed.
+        return undefined
+      }
+    }
+    const mandatoryReview = (call: ReviewCall) => {
+      const resolvedDefinition = call.definition ?? lookupDefinition(call.name, call.agent)
+      const inherited: unknown[] = [lookupDefinition(call.name)]
+      // Ancestor scopes only: a same-name registration in the agent's own layer stays unclassified.
+      if (call.agent !== undefined) {
+        for (const key of scopeChainOf(call.agent).slice(1)) inherited.push(lookupDefinition(call.name, key))
+      }
+      const unclassified = requiresHostToolReview(call.name, isInheritedDefinition(resolvedDefinition, inherited))
+      return { unclassified, required: unclassified || gatedTool(call.name, resolved.gatedToolPrefixes) }
     }
     const approvedExecutions = new WeakSet<object>()
     // A short-circuiting policy listener cannot grant a mandatory tool call.
     toolCtx.effect(() => toolCtx.tools.guard(exec => {
-      if (mandatoryReview(exec.name, exec.agent).required && !approvedExecutions.has(exec)) {
+      if (mandatoryReview(exec).required && !approvedExecutions.has(exec)) {
         return `${exec.name} requires a DSH approval before it runs`
       }
     }), 'federated-harness: mandatory tool approval guard')
@@ -851,7 +871,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const decision = await next()
       if (decision.kind === 'deny' || decision.kind === 'cancel') return decision
       const agent = exec.agent
-      const { unclassified, required } = mandatoryReview(exec.name, agent)
+      const { unclassified, required } = mandatoryReview(exec)
       // The template tool asks after validating its proposed mutation.
       if (exec.name === 'manage_team_member_template' && !required) return decision
       const memberMode = agent === undefined ? undefined : configuredMembers?.permissionModeOf(agent)
