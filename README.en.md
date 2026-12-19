@@ -45,50 +45,39 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
   <tr>
     <td width="64%" valign="top">
       <details open>
-        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.20"><code>v0.1.20</code></a> · Kimi Code support and a fix for manual engine paths</strong></summary>
-        <p><strong><a href="docs/README.md#kimi-code">Kimi Code</a> (<a href="https://github.com/shkzhang/dsh-together/issues/6">#6</a>)</strong>: Detect or install <code>kimi</code> in Quick setup, sign in through the CLI, then switch with the model picker or <code>/harness kimi</code>. Kimi receives the conversation context and resumes its native session when you return. Review tool requests in DSH. To use Kimi as a team member, explicitly select Automatic approval in its member settings.</p>
-        <ul>
-          <li><strong>Model details</strong>: See the context window, input capabilities and thinking levels reported by the CLI before choosing a model. Models with fixed thinking show “Always thinking”.</li>
-          <li><strong>Path detection (<a href="https://github.com/shkzhang/dsh-together/issues/7">#7</a>)</strong>: Edit a path and choose Detect and refresh to save and check the new executable. New connections use it without a restart. For Antigravity on Windows, select <code>agy.exe</code>, not the desktop app <code>Antigravity.exe</code>.</li>
-          <li><strong>Slow downloads</strong>: If installation takes more than five minutes, leave the panel open to see the result without starting another download.</li>
-        </ul>
+        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.20"><code>v0.1.20</code></a> · Kimi Code and richer model details</strong></summary>
+        <p>Switch to <strong>Kimi Code</strong> without leaving your conversation. The model picker now shows context length, supported input types and available reasoning effort levels.</p>
+        <p>After editing an engine path, select <strong>Detect and refresh</strong> to use the new path without restarting.</p>
       </details>
       <hr />
       <details open>
-        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · Introducing Intelligent UI, quick setup and a tool approval fix</strong></summary>
-        <p><strong>Intelligent UI (<a href="https://www.npmjs.com/package/@harness-together/intelligent-ui"><code>@harness-together/intelligent-ui</code></a>)</strong> puts charts and SVG diagrams right in your answers. Use sliders and buttons to explore OpenUI or interactive HTML without leaving the conversation.</p>
-        <p>Install and enable Intelligent UI under <strong>Settings → Agent engines → Extensions</strong>, then try asking:</p>
+        <summary><strong>2026-12-18 · <a href="https://github.com/shkzhang/dsh-together/releases/tag/v0.1.19"><code>v0.1.19</code></a> · Introducing Intelligent UI and Quick setup</strong></summary>
+        <p>Enable <a href="https://www.npmjs.com/package/@harness-together/intelligent-ui"><strong>Intelligent UI</strong></a> under <strong>Settings → Agent Engine → Extensions</strong> to interact with charts right in the conversation. Try asking:</p>
         <blockquote><p>My monthly budget is ¥10,000 and fixed costs take 40%. Show the breakdown in a donut chart. Give me a slider to adjust my savings rate and show how much I have left to spend as I move it.</p></blockquote>
-        <p>Together shares drawing instructions and tools with external engines when the extension is enabled. Viewing inline charts needs no extra model. Automatic generation for existing answers is off by default. If you use the older GenUI plugin, disable it first.</p>
-        <ul>
-          <li><strong>Quick setup</strong>: Open Agent engines → General → Setup guide to detect existing components or confirm a version to install. Track downloads, test individual sources and configure a proxy. New installations no longer bundle Codex. Prepare the pinned version on demand for compatibility mode. If sign-in is required, use the vendor’s tool and recheck in the guide.</li>
-          <li><strong>Optional extensions</strong>: Side Chat, Smart Titles and Goal Plus are also available to install separately.</li>
-          <li><strong>Tool approvals</strong>: Fixed DSH 0.3 preset tools such as <code>read</code> and <code>bash</code> being misclassified as third-party tools. Native tools follow host policy. Same-name overrides and unclassified third-party tools still require review. Thanks to <a href="https://github.com/sudomarcma">@sudomarcma</a> for <a href="https://github.com/shkzhang/dsh-together/pull/5">PR #5</a>.</li>
-        </ul>
-        <p><a href="https://github.com/shkzhang/dsh-together/issues/new/choose">Report a bug, suggest a feature or get help</a>. Choose a category and write in English or Chinese. Remove sensitive data from logs and screenshots before posting.</p>
+        <p><strong>Quick setup</strong> finds engines you already have and helps you install new ones.</p>
+        <p>Thanks to <a href="https://github.com/sudomarcma">@sudomarcma</a> for fixing unnecessary approval prompts for native tools in DSH 0.3 (<a href="https://github.com/shkzhang/dsh-together/pull/5">PR #5</a>).</p>
       </details>
       <hr />
       <details>
         <summary><strong>2026-12-16 · <code>v0.1.18</code></strong> · <strong>New Extensions: Goal Plus &amp; Smart Titles + Rich Extension Overviews</strong></summary>
-        <p>Open <strong>Settings → Agent engines → Extensions</strong> to browse <strong>rich-text overviews with zoomable theme-adaptive illustrations</strong> and install or configure official extensions in one click:</p>
+        <p>Browse illustrated previews in <strong>Extensions</strong> and install the features you want:</p>
         <ul>
-          <li><strong>Goal Plus (<code>@harness-together/goal-plus</code>)</strong>: An independent <code>/goal-plus</code> (<code>/增强目标</code>) autonomous mode alongside native <code>/goal</code>. Automatically <strong>yields to running background jobs without spending rounds</strong> by default, and supports an optional <strong>independent hidden stop-condition verifier</strong> (using DSH native or Together external Harness models, triggered on completion or after every round, waking the main session with concrete feedback on rejection). Enabling Goal Plus automatically injects its tools into Together's always-available bridge for external Harnesses.</li>
-          <li><strong>Smart Titles (<code>@harness-together/smart-titles</code>)</strong>: Generates a <strong>concise session title, searchable description, and optional 24×24 monochrome SVG sidebar icon</strong> in one auxiliary LLM call (toggling icons off automatically simplifies the prompt). Offers three perspective-distinct suggestions with icon previews in the rename dialog, hosts live-saving settings inside Together's Extensions tab, and works seamlessly with external-Harness threads.</li>
-          <li><strong>Extension Platform &amp; Compatibility</strong>: Added a dynamic <strong>always-available tool registration API</strong> for companion extensions, unified in-place extension settings, fixed first-install rollback edge cases, and improved DSH <code>0.3.0-rc.x</code> Agent Teams compatibility. Verified on both <strong>macOS and Windows</strong> across <strong>DSH <code>0.2.2-rc.5</code> – <code>0.3.0-rc.3</code></strong>.</li>
+          <li><strong>Goal Plus</strong>: Set a goal and completion criteria with <code>/goal-plus</code>. The agent waits for background jobs to finish and can ask a second agent to check the result.</li>
+          <li><strong>Smart Titles</strong>: Generate a title, summary and icon for each conversation. Choose from three suggested titles when you rename a thread.</li>
         </ul>
       </details>
       <hr />
       <details>
         <summary><strong>2026-12-15 · <code>v0.1.13</code></strong> · <strong>Extensions Hub &amp; First Extension: Side Chat</strong></summary>
-        <p>To keep the core plugin lightweight and decouple optional features, a new <strong>Extensions</strong> tab is now available under <strong>Settings → Agent engines → Extensions</strong> for one-click install and toggle. The first companion extension, <strong>Side Chat</strong>, lets you open a companion chat right next to your main thread to brainstorm, break down tasks, or plan next steps—referencing the main conversation on demand without interrupting it.</p>
+        <p>Open <strong>Side Chat</strong> next to your main conversation to brainstorm or break down tasks. Refer to the main thread without interrupting the work in progress.</p>
       </details>
       <details>
         <summary><strong>2026-12-15 · <code>v0.1.13</code> – <code>v0.1.15</code></strong> · <strong>Built-in Update Check &amp; One-Click Updates</strong></summary>
-        <p>Added an in-settings update check and one-click upgrade entry at the top of <strong>Settings → Agent engines</strong> so new releases reach you faster without waiting on DSH's default plugin registry cache delay.</p>
+        <p>Check for new versions and update Together in one click at the top of <strong>Settings → Agent Engine</strong>.</p>
       </details>
       <details>
         <summary><strong>2026-12-11 · <code>v0.1.10</code></strong> · <strong>Favorite Models &amp; Official Agent Teams Integration</strong></summary>
-        <p>Pin your go-to models across engines with <strong>Favorites</strong> in the model picker, and use DSH's built-in <strong>Official Agent Teams</strong> workflow and UI directly (open <strong>Settings → Agent engines → Team members → Official Agent Teams</strong> and choose <strong>Enabled</strong> to turn it on automatically, or <strong>Manual</strong> to toggle it per conversation in the model picker).</p>
+        <p>Pin models from different engines to <strong>Favorites</strong> for quick switching. You can also enable DSH’s <strong>Official Agent Teams</strong> for individual conversations.</p>
       </details>
     </td>
     <td width="36%" valign="top" align="center">
@@ -152,8 +141,6 @@ Unite **DeepSeek Harness, Codex, Claude Code, ZCode, GitHub Copilot, OpenCode, A
 </table>
 </div>
 
-[Set up Kimi Code](docs/README.md#kimi-code): detect or install `kimi` in Quick setup, sign in through the CLI, then switch in the model picker or run `/harness kimi`.
-
 ---
 
 ## Visual Spotlight
@@ -210,8 +197,6 @@ Configure reusable specialist roles across Claude Code, DSH, and Codex — while
 
 ### 5. Native Appearance, Engine Ordering & DSH Tool Sharing
 
-Tabs and panels in Agent engines follow the Style Plus motion preference or, when unset, the system setting. Turning on reduced motion stops transitions immediately without discarding prompt drafts.
-
 <table>
   <tr>
     <td width="34%" valign="top">
@@ -233,7 +218,7 @@ Tabs and panels in Agent engines follow the Style Plus motion preference or, whe
 
 ## Quick Start
 
-Full functionality requires DSH `0.2.2-rc.5` or a compatible version. Tools is optional; an older service without admission support keeps ordinary external conversations available but disables registry tool sharing. See [version compatibility](docs/README.md#install).
+For full functionality, use [DSH `0.2.2-rc.5` or a compatible version](docs/README.md#install).
 
 ### 1. Install the Plugin
 
@@ -241,7 +226,7 @@ Full functionality requires DSH `0.2.2-rc.5` or a compatible version. Tools is o
 
 In **DeepSeek Harness Desktop**, open **Plugins → Add plugin**, enter `dsh-harness-together`, install and enable it (restart Desktop if prompted).
 
-**Option B: If you already use the DSH CLI**
+**Option B: Install with the DSH CLI**
 
 ```sh
 dsh plugin add dsh-harness-together
@@ -251,17 +236,10 @@ dsh plugin --profile web add dsh-harness-together
 
 ### 2. Connect an engine
 
-1. In **Settings → Agent Engine → General → Setup guide → Quick setup**, select an engine card. If it is already installed, choose **Detect and refresh**. Claude Code defaults to the SDK companion CLI. ZCode uses its separately installed desktop app.
-2. If a component is missing, choose **Prepare automatically**, review the channel and version, then **Install this version**. On Windows and macOS you do not need a terminal, Node.js or npm to prepare a supported build. For a separate Claude Code installation, select **Managed by Together** first.
-3. If needed, sign in with the publisher’s app or tool. You can also configure a provider for Codex or Claude Code with [CC Switch](https://ccswitch.io). Return to **Detect and refresh**. If setup is waiting for your account, choose **Recheck and activate** without downloading again.
+Go to **Settings → Agent Engine → General → Setup guide → Quick setup** and choose an engine.
 
-Component checks do not establish account access. Together does not sign you in. If Windows finds only a `.cmd` or `.bat` launcher, select a native `.exe` or a managed copy. For slow downloads, check progress and speed in the guide and open **Network diagnostics** to test each source. See the [download, proxy and platform notes](docs/README.md#install).
-
-The optional `dsh-cc-switch` plugin switches host-wide Codex or Claude Code direct profiles under **Settings → CC Switch** for every conversation sharing that configuration. Together works without it. Active tasks, unclaimed output or probes on the affected engine block switching. When idle, Together releases old connections and clears that engine’s model and quota caches. Switching in CC Switch does not interrupt running tasks. With the plugin connected, Together checks the profile before the next native turn or model lookup and releases stale connections first. Check other host processes and external terminals separately.
-
-Under **Settings → Agent engines → Extensions**, manage Side Chat, Smart Titles, Goal Plus and Intelligent UI. All are optional. Select a trusted local directory or inspect and confirm a registry package, then enable it. Stable updates are available for eligible registry installations only. Update linked copies in their original directory. Compatible `dsh-side-chat` versions offer main conversation records only to linked side chats. Disable `main_session_records` under Handoff & Tools or turn off `side-chat:assistant` for a specific engine under Prompts.
-
-**Intelligent UI** shares one configuration across Extensions and the plugin detail page. While enabled, `intelligent-ui:openui` stays checked and locked under Prompts (Managed by plugin). External engines receive brief instructions and can load the `intelligent-ui` skill on demand. Together automatically shares `artifact`, `genui_validate` and, when available, `genui_preview`. Disabling the plugin removes these registrations without rewriting personal settings. Automatic generation remains off by default. Other extensions can use `federatedHarness.registerExtensionPrompt({ id, label, text, alwaysShared: true })` and `federatedHarness.registerAlwaysSharedTools(names)` with `ctx.effect` to scope both registrations to the plugin lifetime.
+- **Already installed?** Select **Detect and refresh** to use your existing setup.
+- **Not installed yet?** Follow the guide to install and configure the engine.
 
 ### 3. Switch Mid-Conversation
 Start any conversation as usual. Whenever you want another engine, open the model picker (or type `/harness`), pick your target agent & model, and send your next message in the **same thread**.
