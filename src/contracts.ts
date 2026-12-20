@@ -432,6 +432,8 @@ export interface RemoteMcpInjection {
 export interface HarnessTurnRequest {
   /** Member delegation policy; omission preserves the ordinary Harness behavior. */
   readonly allowSubagents?: boolean
+  /** Only the configured-member path can attest to an explicit full-access template. */
+  readonly memberBypass?: true
   readonly agent: Agent
   readonly dshSessionId: SessionId
   /** Attach to already-running native work; the wake's prompt must not be sent again. */

@@ -31,6 +31,15 @@ afterEach(async () => {
 })
 
 describe('configured member permissions', () => {
+  it.each(['antigravity', 'claude'] as const)('routes workspace approval requests from %s to the user', harness => {
+    const session = testSession('/workspace')
+    session.append('approval/policy', { policy: 'never', source: 'delegation' })
+    applyMemberPermission(testAgent(new Context(), session), 'workspace-write', harness)
+    expect(readPermission(session)).toMatchObject({ sandbox: 'workspace-write', approval: 'ask', autoApprove: false })
+    applyMemberPermission(testAgent(new Context(), session), 'read-only', harness)
+    expect(readPermission(session)).toMatchObject({ sandbox: 'read-only', approval: 'never', autoApprove: false })
+  })
+
   it.each(['read-only', 'workspace-write', 'danger-full-access'] as const)('uses %s without approvals', mode => {
     const session = testSession('/workspace')
     session.append('approval/policy', { policy: 'ask', source: 'delegation' })
@@ -303,18 +312,20 @@ describe('configured member official integration seam', () => {
     expect(f.subagents.requests).toHaveLength(0)
   })
 
-  it.each(['claude', 'codex', 'dsh', 'kimi'] as const)('routes the saved effort to its owner for a %s member', async harness => {
+  it.each(['claude', 'codex', 'dsh', 'kimi', 'antigravity'] as const)('routes the saved effort to its owner for a %s member', async harness => {
     const f = await fixture()
     const effort = harness === 'kimi' ? 'on' : 'medium'
     const model = harness === 'codex' ? role.model : 'deepseek-v4.1-flash'
     const member = { ...role, harness, model, effort, ...(harness === 'dsh' ? { provider: nativeRole.provider } : {}),
-      ...(harness === 'kimi' ? { permissionMode: 'auto-approve' as const } : {}) }
+      ...(harness === 'kimi' ? { permissionMode: 'auto-approve' as const } : {}),
+      ...(harness === 'antigravity' ? { permissionMode: 'danger-full-access' as const } : {}) }
     const observe = async (request: HarnessTurnRequest) => {
       request.emit({ type: 'tasks', todos: [{ content: 'Review member files', status: 'in_progress' }] })
       return result
     }
     f.nativeRun.mockImplementation(observe)
     const nativeRun = vi.fn(observe)
+    if (harness === 'antigravity') f.runtime.register({ info: { id: 'antigravity', name: 'Antigravity', transport: 'managed-cli', capabilities: [], models: [] }, runTurn: nativeRun })
     if (harness === 'claude') f.runtime.register({ info: { id: 'claude', name: 'Claude Code', transport: 'managed-cli', capabilities: [], models: [] }, runTurn: nativeRun })
     if (harness === 'kimi') {
       f.runtime.register({ info: { id: 'kimi', name: 'Kimi Code', transport: 'managed-cli', capabilities: [], models: [] }, runTurn: nativeRun })
@@ -329,7 +340,7 @@ describe('configured member official integration seam', () => {
       }
       new Presets()
     }
-    writeRemoteBridgeSettings({ dshRemoteMode: 'native', ...(harness === 'kimi' ? { disabled: { kimi: false } } : {}),
+    writeRemoteBridgeSettings({ dshRemoteMode: 'native', disabled: { kimi: false, antigravity: false },
       team: { members: [member], allowSubagents: false } })
     const select = vi.fn<(selection: LlmCallConfig) => void>()
     f.subagents.afterPrepare = async id => {
@@ -354,6 +365,10 @@ describe('configured member official integration seam', () => {
     expect(harness === 'codex' ? f.nativeRun : nativeRun).toHaveBeenCalledWith(expect.objectContaining({ model, effort, prompt: 'Review src/.' }))
     if (harness === 'kimi') expect(nativeRun.mock.calls[0]?.[0]).toMatchObject({
       permission: { sandbox: 'workspace-write', approval: 'ask', autoApprove: true }, allowSubagents: false,
+    })
+    if (harness === 'antigravity') expect(nativeRun.mock.calls[0]?.[0]).toMatchObject({
+      permission: { sandbox: 'danger-full-access', approval: 'never', autoApprove: false },
+      memberBypass: true, allowSubagents: false,
     })
     expect(config.reasoningEffort).toBeUndefined()
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' }, replayState: { response: { request: { model, effort } } } })

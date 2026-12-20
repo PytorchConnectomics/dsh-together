@@ -310,7 +310,7 @@ export class ConfiguredMembers {
       taskOnlyRoute(member)
       this.requireTaskOnlyGuard()
       if (freshLaunch !== undefined) applyMemberPermission(agent, 'read-only')
-    } else if (freshLaunch !== undefined) applyMemberPermission(agent, freshLaunch.member.permissionMode)
+    } else if (freshLaunch !== undefined) applyMemberPermission(agent, member.permissionMode, member.harness)
     const provider = member.harness === 'dsh' ? member.provider! : `${TEAM_PROVIDER}:${agent.id}`
     if (member.harness !== 'dsh') {
       const adapter = new TeamHarnessAdapter(

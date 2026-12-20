@@ -1,0 +1,4 @@
+# Bilingual-pair consistency record for this plugin's Agent Note pair.
+# Both language files carry equal authority; update both before recording new hashes.
+2026-12-19-rswarm-members.md: d66716537ae9b46d292361b219e950a64e627f89
+2026-12-19-rswarm-members.zh.md: cc0b0dc823b3af6872c466d987d26c8db53c7ef1

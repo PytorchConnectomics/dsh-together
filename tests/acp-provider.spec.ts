@@ -816,6 +816,38 @@ describe('managed ACP provider', () => {
     { value: 'auto' }, { value: 'default' },
   ] }
 
+  it.each([false, true])('uses the Antigravity bypass flag only for an explicitly authorized member (resume: %s)', async resume => {
+    const f = fixture((frame, send) => {
+      if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
+      if (frame.method === 'session/new' || frame.method === 'session/load') {
+        send({ id: frame.id!, result: { ...newSession, configOptions: [antigravityMode] } })
+      }
+      if (frame.method === 'session/prompt') send({ id: frame.id!, result: { stopReason: 'end_turn' } })
+    }, ANTIGRAVITY_ACP)
+    await f.provider.runTurn({ ...f.request, memberBypass: true, allowSubagents: false,
+      customSystemPrompt: 'Member instructions',
+      ...(resume ? { binding: { nativeSessionId: 'native-1', cursor: 2, updatedAt: new Date(0).toISOString() } } : {}),
+      permission: { ...f.request.permission, approval: 'never' },
+    })
+    expect(f.spawn.mock.calls[0]?.[0].argv).toEqual([binaryPath, 'acp', '--dangerously-skip-permissions', '--add-dir', expect.any(String)])
+    expect(f.sent.map(frame => frame.method)).toEqual(['initialize', resume ? 'session/load' : 'session/new', 'session/prompt'])
+    expect(f.approve).not.toHaveBeenCalled()
+  })
+
+  it('keeps implicit, restricted, and other ACP launches out of member bypass', async () => {
+    for (const product of [ANTIGRAVITY_ACP, COPILOT_ACP]) {
+      const f = fixture(() => {}, product)
+      const permission = { ...f.request.permission, approval: 'never' as const }
+      await expect(f.provider.runTurn({ ...f.request, permission, allowSubagents: false })).rejects.toThrow(/preset that can answer/u)
+      for (const sandbox of ['read-only', 'workspace-write', 'danger-full-access'] as const) {
+        if (product === ANTIGRAVITY_ACP && sandbox === 'danger-full-access') continue
+        await expect(f.provider.runTurn({ ...f.request, memberBypass: true, allowSubagents: false,
+          permission: { ...permission, sandbox } })).rejects.toThrow(/cannot enforce|preset that can answer/u)
+      }
+      expect(f.spawn).not.toHaveBeenCalled()
+    }
+  })
+
   it('switches a loaded Antigravity session to Default after model selection even under DSH Auto', async () => {
     const f = fixture((frame, send) => {
       if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })

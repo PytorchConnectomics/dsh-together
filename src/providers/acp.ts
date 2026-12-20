@@ -492,7 +492,10 @@ export class AcpManagedProvider implements HarnessProvider {
     if (request.permission.sandbox === 'read-only') {
       throw new Error(`${this.product.name} uses native tool permissions and cannot enforce DSH read-only mode. Use a Harness that supports DSH read-only restrictions.`)
     }
-    if (request.permission.approval !== 'ask') {
+    // A leader or inherited session with the same permission knobs must never opt in.
+    const memberBypass = this.product.id === 'antigravity' && request.memberBypass === true
+      && request.permission.sandbox === 'danger-full-access' && request.permission.approval === 'never'
+    if (request.permission.approval !== 'ask' && !memberBypass) {
       throw new Error(`${this.product.name} requires a DSH preset that can answer native permission requests. Choose interactive or automatic approval.`)
     }
     if (request.mode !== 'default' || request.replacesRange !== undefined
@@ -511,10 +514,11 @@ export class AcpManagedProvider implements HarnessProvider {
     try {
       request.signal.throwIfAborted()
       if (this.disposed || this.active.has(key)) throw new Error('ACP session is unavailable or already running')
+      const command = memberBypass ? [...this.product.argv, '--dangerously-skip-permissions'] : this.product.argv
       child = this.ctx.subprocess.spawn({
         argv: nativeRules?.afterCommand === true
-          ? [...launch.argv, ...this.product.argv, ...nativeRules.flags]
-          : [...launch.argv, ...(nativeRules?.flags ?? []), ...this.product.argv],
+          ? [...launch.argv, ...command, ...nativeRules.flags]
+          : [...launch.argv, ...(nativeRules?.flags ?? []), ...command],
         cwd: request.cwd, env: nativeRules?.env ?? launch.env,
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } }, graceMs: this.config.disposeGraceMs,
       })
@@ -587,6 +591,7 @@ export class AcpManagedProvider implements HarnessProvider {
         const frame = acpObject(params)
         const interactionSignal = activePrompt?.interactionSignal
         if (isRequest && method === 'session/request_permission') {
+          if (memberBypass) return cancelled
           if (interactionSignal === undefined || frame?.sessionId !== sessionId || interactionSignal.aborted || !Array.isArray(frame?.options)) return cancelled
           const call = acpObject(frame.toolCall)
           const allow = frame.options.map(acpObject).find(option => option?.kind === 'allow_once' && typeof option.optionId === 'string')
@@ -787,7 +792,7 @@ export class AcpManagedProvider implements HarnessProvider {
           opened = applied ?? opened
         }
       }
-      if (this.product.id === 'antigravity' || this.product.id === 'kimi') {
+      if ((this.product.id === 'antigravity' && !memberBypass) || this.product.id === 'kimi') {
         await selectDefaultApprovalMode(this.product, connection, sessionId, sessionOptions, opened, startup)
       }
       const turnBlocks = [request.structuredHandoff?.context, request.structuredHandoff?.userText ?? request.prompt]

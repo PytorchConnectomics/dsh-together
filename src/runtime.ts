@@ -65,7 +65,7 @@ import { attachmentPathNote, saveTurnImages } from './image-files.ts'
 import { lookupDshSkill, managedSkillMarkdown, materializeDshSkill, readDshSkill } from './skill-access.ts'
 import { boundSummary, summarizeHandoffPrompt } from './summarize.ts'
 import { NativeHandoffCompaction } from './native-handoff.ts'
-import { assertDshToolAdmission, dshToolCatalog, executeDshTool, isAgentTeamEnabled, resolveDshToolAdmission, syncAgentTeamMode } from './shared-tool-catalog.ts'
+import { assertDshToolAdmission, dshToolCatalog, executeDshTool, isAgentTeamEnabled, resolveDshToolAdmission, StepAdmission, syncAgentTeamMode } from './shared-tool-catalog.ts'
 import { SharedToolLease, publishTurnManifest, runAdmittedTurn, sharedPlanExitNote, type NativeToolSelection } from './shared-tool-turn.ts'
 import { recordOpenFile } from './shared-tools.ts'
 import { DshTurnProjector } from './projector.ts'
@@ -2085,6 +2085,8 @@ export class FederatedHarnessRuntime extends Service {
         agent, dshSessionId: agent.id, cwd, mode: 'default',
         permission, ...nativeSelection,
         allowSubagents: false,
+        ...(harness === 'antigravity' && snapshot.contextMode !== 'task-only'
+          && snapshot.member.permissionMode === 'danger-full-access' ? { memberBypass: true as const } : {}),
         ...(binding === undefined ? {} : { binding }),
         ...(continuation === undefined ? {} : { continuation }),
         ...(federatedMcp === undefined ? {} : { federatedMcp }),
@@ -2367,8 +2369,9 @@ export class FederatedHarnessRuntime extends Service {
         name: request.tool,
         arguments: request.arguments ?? {},
         agent: turn.agent,
-        // Static global-pointer calls retain the original no-toolSet semantics.
-        ...(request.source === 'session-bound' ? { toolSet: turn.lease.admission } : {}),
+        // DSH 0.3 must dispatch against the same step that supplied the manifest.
+        ...(request.source === 'session-bound' || turn.lease.admission instanceof StepAdmission
+          ? { toolSet: turn.lease.admission } : {}),
         signal: turn.signal ?? controller.signal,
         callId: `dsh-shared-${request.id}`,
       })

@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import type { TeamPermissionMode } from './team-settings.ts'
+import type { TeamMemberConfig, TeamPermissionMode } from './team-settings.ts'
 import type { ApprovalPolicy, SandboxMode } from './permissions.ts'
 
 interface MemberPermissionPresets {
@@ -14,8 +14,9 @@ interface MemberPermissionPresets {
 /** Pin a new member's user-selected mode after the official delegation seed.
  * @param agent The new member, before its first turn.
  * @param mode The trusted saved selection, absent for legacy templates.
+ * @param harness Native client that needs interactive approvals for workspace edits.
  */
-export function applyMemberPermission(agent: Agent, mode: TeamPermissionMode | undefined): void {
+export function applyMemberPermission(agent: Agent, mode: TeamPermissionMode | undefined, harness?: TeamMemberConfig['harness']): void {
   if (mode === undefined) return
   if (mode === 'auto-approve') {
     const lookup = agent.ctx as { get(name: string): unknown }
@@ -28,7 +29,8 @@ export function applyMemberPermission(agent: Agent, mode: TeamPermissionMode | u
     return
   }
   agent.session.append('sandbox/mode', { mode, source: 'delegation' })
-  agent.session.append('approval/policy', { policy: 'never', source: 'delegation' })
+  const interactive = mode === 'workspace-write' && (harness === 'antigravity' || harness === 'claude')
+  agent.session.append('approval/policy', { policy: interactive ? 'ask' : 'never', source: 'delegation' })
 }
 
 /** @param agent Unpublished official child. @param selection Model route fixed before step preparation. */

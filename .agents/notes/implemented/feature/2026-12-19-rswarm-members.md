@@ -1,0 +1,19 @@
+# rswarm team permissions and the DSH 0.3 tool API
+
+English | [中文](2026-12-19-rswarm-members.zh.md)
+
+## Scope
+
+An Antigravity teammate uses the native ACP bypass switch only when its saved template explicitly grants full access and the current session records full access with approvals disabled. Ordinary leads, inherited defaults, catalog probes and read-only sessions cannot enable this path. An unexpected ACP permission request is cancelled. Workspace-write templates for Antigravity and Claude Code can ask the operator. Codex retains its native mapping.
+
+Full access lets a teammate use the credentials, files and network reachable by its process. Use an isolated account with public material and only the credentials required for the study. The provider may run native tools or subagents without notifying DSH. The team recursion setting only governs Together.
+
+## Tool discovery
+
+DSH 0.3.0-rc.4 uses ToolStep. Capture the owning agent's declarations once, share the permitted subset and pass the same step to host execution. Replaced definitions, a different agent or a different service cannot acquire the original turn's access. Keep the resolve API on hosts that expose it. A registry with neither API publishes no shared registry tools.
+
+## Build and checks
+
+Run `bash scripts/pack-rswarm.sh OUTPUT_DIRECTORY` from the checkout to make a private Web tarball with npm and Node. This runtime build omits type declarations. The regular build still emits them. Run the ACP provider, member, permission and ToolStep tests. The legacy session tests use the DSH session API at 07a4a1713a. Check the released Web host separately with local stand-ins for the lead and member. List team templates over MCP, spawn a member, retrieve its answer and check its file in the scratch workspace.
+
+Stop if a lead receives bypass, a member loses its requested permissions or the published team controls are missing. Recheck before any host upgrade and by 2027-01-02 if the signed-in trial is pending.

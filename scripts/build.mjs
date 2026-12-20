@@ -19,7 +19,8 @@ await copyFile(
   fileURLToPath(new URL('./federated-mcp.js', lib)),
 )
 
-await new Promise((resolve, reject) => {
+// A standalone Web install only consumes runtime files. Normal builds still check and emit types.
+if (!process.argv.includes('--runtime-only')) await new Promise((resolve, reject) => {
   const child = spawn(process.execPath, [
     fileURLToPath(new URL('./node_modules/typescript/bin/tsc', root)),
     '-p', fileURLToPath(new URL('./tsconfig.json', root)),

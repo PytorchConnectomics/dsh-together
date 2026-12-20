@@ -9,6 +9,8 @@
  */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { symbols } from '@deepseek-ai/cordis'
 import type { AgentTeamMode } from './remote-bridge.ts'
 import type { ExternalHarnessId } from './contracts.ts'
@@ -64,11 +66,25 @@ interface ToolSchemasView {
     calls: readonly ToolCallBlock[]
     agent?: unknown
     toolSet?: ToolAdmission
+    toolStep?: ToolStep
     signal: AbortSignal
   }): Promise<{ results: readonly SettledToolResult[] }>
 }
 
 const admissionOwners = new WeakMap<ToolAdmission, unknown>()
+
+/** DSH 0.3 replaces resolve()/schemas() with an agent-bound step of exact definitions. */
+export class StepAdmission implements ToolAdmission {
+  constructor(readonly step: ToolStep) {}
+  view(): ReadonlyMap<string, unknown> {
+    return new Map(this.step.declarations.map(entry => [entry.name, entry]))
+  }
+  forAgent(agent: unknown): ToolStep {
+    if (this.step.agent !== agent) throw new Error('the DSH tool step belongs to another agent')
+    return this.step
+  }
+  dispose(): void { admissionOwners.delete(this) }
+}
 
 function serviceIdentity(service: unknown): unknown {
   // Cordis creates caller-scoped proxies; only the original identifies a service.
@@ -149,6 +165,7 @@ export function dshToolCatalog(lookup: ServiceLookup, agent?: unknown, toolSet?:
   })
   if (toolSet !== undefined) {
     assertDshToolAdmission(lookup, toolSet)
+    if (toolSet instanceof StepAdmission) return toolSet.forAgent(agent).declarations.map(toEntry)
     if (tools === undefined || typeof tools.schemas !== 'function') throw new Error('the DSH tool catalog is unavailable')
     return tools.schemas(agent, toolSet).map(toEntry)
   }
@@ -174,8 +191,19 @@ export function dshToolCatalog(lookup: ServiceLookup, agent?: unknown, toolSet?:
 export async function resolveDshToolAdmission(lookup: ServiceLookup, agent: unknown, selection: Partial<NativeToolSelection> | undefined, signal: AbortSignal): Promise<ToolAdmission | undefined> {
   const tools = (lookup as unknown as { get(name: string): unknown }).get('tools') as ToolSchemasView | undefined
   signal.throwIfAborted()
-  // Old registries retain ordinary provider work, never no-toolSet tool execution.
-  if (tools === undefined || tools.resolve === undefined) return undefined
+  if (tools === undefined) return undefined
+  if (tools.resolve === undefined) {
+    // getAll alone does not guarantee that execute enforces the captured step.
+    if (!agent || typeof tools.getAll !== 'function' || typeof tools.execute !== 'function') return undefined
+    const api = await import('@deepseek-ai/dsh-tools').catch(() => undefined)
+    const pipeline = await import('@deepseek-ai/dsh-tools/pipeline').catch(() => undefined)
+    signal.throwIfAborted()
+    if (typeof api?.ToolsService !== 'function' || typeof pipeline?.ToolStep?.capture !== 'function'
+      || !(tools instanceof api.ToolsService)) return undefined
+    const admission = new StepAdmission(pipeline.ToolStep.capture(tools, agent as Agent))
+    admissionOwners.set(admission, serviceIdentity(tools))
+    return admission
+  }
   if (typeof tools.resolve !== 'function') throw new Error('invalid DSH tools.resolve API; update the host before sharing tools')
   const admitted = await tools.resolve({ agent, modelSelection: nativeToolSelection(selection), signal })
   if (typeof admitted?.view !== 'function' || typeof admitted?.dispose !== 'function') throw new Error('invalid native tool admission result')
@@ -214,7 +242,8 @@ export async function executeDshTool(
   const settled = await withSharedToolReview(options, () => tools.execute({
     calls: [{ id: options.callId, name: options.name, arguments: options.arguments }],
     ...(options.agent === undefined ? {} : { agent: options.agent }),
-    ...(options.toolSet === undefined ? {} : { toolSet: options.toolSet }),
+    ...(options.toolSet instanceof StepAdmission ? { toolStep: options.toolSet.forAgent(options.agent) }
+      : options.toolSet === undefined ? {} : { toolSet: options.toolSet }),
     signal: options.signal,
   }))
   const result = settled.results.find(entry => entry.callId === options.callId)?.result
