@@ -1,3 +1,5 @@
+import { isStudyLead, studyContext } from './study-context.ts'
+import { STUDY_OUTPUT } from './response-language.ts'
 import { SIDE_TOOL, sideContext, sidePrompt, sideToolEnabled } from './side-chat.ts'
 import { SharedToolEventMapper, SharedToolReceipts, recordSharedToolResult } from './shared-tool-results.ts'
 import { PersistedNativeTasks } from './native-task-state.ts'
@@ -1518,8 +1520,8 @@ export class FederatedHarnessRuntime extends Service {
     const turnSettings = readRemoteBridgeSettings(this.config.remoteSettingsPath)
     const side = sidePrompt(this.ctx, turnSettings, String(payload.agent.session.id), harness)
     const selectedDshSections = await this.externalSections(payload.agent, side.selections, harness)
-    const configuredPrompt = systemPromptFor(turnSettings, harness, { dshSections: selectedDshSections })
-    const customSystemPrompt = [configuredPrompt, side.brief].filter(Boolean).join('\n\n') || undefined
+    const studyLead = isStudyLead(payload.agent.session.header, harness)
+    const configuredPrompt = systemPromptFor(turnSettings, harness, { dshSections: selectedDshSections, studyLead })
     // The federated MCP server (context read, notes, shared DSH tools) and the
     // unified rules ride every external turn of a carrying mode, not only
     // handoffs: the notes stay fresh exactly because the tools are present
@@ -1556,7 +1558,12 @@ export class FederatedHarnessRuntime extends Service {
     )
     // 交接规则只在真正交接的回合出现；续接回合只带笔记机制指引——
     // 模型可以主动维护共享笔记，但不会把普通回合当成交接任务。
-    const unifiedPrompt = needsHandoff ? unifiedHandoffPrompt(true) : notesMechanismPrompt()
+    const inventory = studyLead ? await studyContext(
+      this.ctx, payload.agent, toolTurn.lease.publishedTools, turnSettings.team?.members ?? [],
+      join(handoffDirectory, NOTES_FILE), cwd ? workspaceProjectNotesFile(cwd, this.config.handoffRoot ?? DEFAULT_HANDOFF_ROOT) : undefined,
+    ) : undefined
+    const customSystemPrompt = [configuredPrompt, side.brief, inventory].filter(Boolean).join('\n\n') || undefined
+    const unifiedPrompt = studyLead ? STUDY_OUTPUT : needsHandoff ? unifiedHandoffPrompt(true) : notesMechanismPrompt()
     // Preparing a handoff may run a summarization turn on the source harness
     // first; it consumes steps of this same DSH turn, so it runs before the
     // target's own projector exists and reports the step offset.

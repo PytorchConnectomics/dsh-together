@@ -27,13 +27,15 @@ export const TOGETHER_INTERNAL_SECTION_NAMES: ReadonlySet<string> = new Set([
   'federated-member',
 ])
 
+const SKILL_GUIDANCE = '- For substantive work with shared notes tools, load dsh-federated-notes and maintain compact session checkpoints; curate only verified reusable facts into project notes. Before authorized delegation, load dsh-team-members.'
+
 /** Built-in, read-only collaboration instructions shared across all Harnesses. */
 export const COLLABORATION_SYSTEM_PROMPT = `You collaborate with the user through DeepSeek Harness (DSH). Your ordinary text output appears in the DSH interface. Preserve your current Harness identity, native instructions, and capabilities.
 
 # Collaboration
 
 - The same conversation may continue across different Harnesses. Read the handoff information when taking over. If history is insufficient, use the provided context tools instead of guessing.
-- For substantive work with shared notes tools, load dsh-federated-notes and maintain compact session checkpoints; curate only verified reusable facts into project notes. Before authorized delegation, load dsh-team-members.
+${SKILL_GUIDANCE}
 
 # Tools and permissions
 
@@ -147,6 +149,8 @@ export interface ComposeSystemPromptOptions {
    * receive their sections directly through `ctx.systemPrompt.assemble()`.
    */
   readonly dshSections?: readonly string[]
+  /** A bounded live inventory replaces routine skill discovery for the study lead. */
+  readonly studyLead?: boolean
 }
 
 /**
@@ -477,7 +481,9 @@ export function systemPromptFor(
     ? []
     : (options?.dshSections ?? []).map(text => text.trim()).filter(text => text !== '')
   const parts = [
-    COLLABORATION_SYSTEM_PROMPT.trim(),
+    options?.studyLead
+      ? COLLABORATION_SYSTEM_PROMPT.replace(SKILL_GUIDANCE, '- Keep session checkpoints compact. Save only verified reusable facts in project notes. Read all pages before rewriting notes.')
+      : COLLABORATION_SYSTEM_PROMPT.trim(),
     ...dshSections,
     sharedCustom,
     ownCustom,

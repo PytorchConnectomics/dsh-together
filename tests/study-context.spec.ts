@@ -1,0 +1,81 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { describe, expect, it, vi } from 'vitest'
+import { isStudyLead, studyContext } from '../src/study-context.ts'
+import { systemPromptFor } from '../src/system-prompts.ts'
+import { STUDY_OUTPUT } from '../src/response-language.ts'
+
+const session = {}
+const agent = { session } as Agent
+const tools = new Set(['list_agents', 'team_task_list', 'list_team_members', 'spawn_team_member', 'send_message'])
+const members = [{ id: 'r0', harness: 'codex' as const, model: 'gpt-6.3-astra', effort: 'ultra' }]
+
+function services(getProjections: () => unknown) {
+  return {
+    get(key: string) {
+      if (key === 'sessionProjections') return { getProjections }
+      if (key === 'agents') return { get: (id: string) => id === 'child0' ? { status: 'running' } : undefined }
+      return undefined
+    },
+  } as unknown as Context
+}
+
+describe('Study turn context', () => {
+  it('keeps skill guidance for other presets, providers, side chats and teammates', () => {
+    const header = { agentPreset: 'rswarm-study' }
+    expect(isStudyLead(header, 'antigravity')).toBe(true)
+    expect(isStudyLead(header, 'claude')).toBe(false)
+    expect(isStudyLead({ agentPreset: 'cordis' }, 'antigravity')).toBe(false)
+    expect(isStudyLead({ ...header, parentSession: 'lead' }, 'antigravity')).toBe(false)
+    for (const origin of ['side', 'subagent']) expect(isStudyLead({ ...header, origin }, 'antigravity')).toBe(false)
+    expect(systemPromptFor({}, 'antigravity')).toContain('load dsh-team-members')
+    const lead = systemPromptFor({}, 'antigravity', { studyLead: true, dshSections: ['Keep my persona.'] })
+    expect(lead).toContain('Keep my persona.')
+    expect(lead).not.toContain('load dsh-')
+    expect(STUDY_OUTPUT).toContain('Skip routine tool narration')
+  })
+
+  it('refreshes chat-local state, excludes arbitrary text, and caps the roster while retaining running agents', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rswarm-'))
+    try {
+      const catalog = Array.from({ length: 7 }, (_, n) => ({ mode: 'continuable', name: 'worker' + n, id: 'child' + n }))
+      const tasks = [{ status: 'completed', subject: 'private' }, { status: 'pending' }, { status: 'deleted' }]
+      const get = vi.fn(() => ({ values: { subagentCatalog: catalog, agentTeam: { tasks } } }))
+      const sessionFile = join(dir, 'session')
+      const projectFile = join(dir, 'project')
+      await writeFile(projectFile, 'private note')
+      catalog.push({ mode: 'continuable', name: 'private\nmessage', id: 'invalid' })
+      catalog.push({ mode: 'external', name: 'unrelated', id: 'private' })
+      const read = () => studyContext(services(get), agent, tools, members, sessionFile, projectFile)
+      const first = await read()
+      expect(get).toHaveBeenCalledWith(session, ['subagentCatalog', 'agentTeam'])
+      expect(first).toContain('r0 codex gpt-6.3-astra ultra')
+      expect(first).toContain('worker0 child0 running')
+      expect(first).toContain('worker6 child6 inactive')
+      expect(first).toContain('+4 unlisted')
+      expect(first).toContain('2 total, 1 open')
+      expect(first).toContain('session empty, project available')
+      expect(first).toContain('dsh_tool_send_message(agent=name,message)')
+      expect(first).not.toMatch(/private|unrelated|get_team_member_output/)
+      expect(first.length).toBeLessThan(1000)
+      tasks.length = catalog.length = 0
+      await writeFile(sessionFile, 'private')
+      expect(await read()).toMatch(/state\) none\nTasks none\nNotes session available/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('distinguishes an unavailable projection from an empty board and respects unpublished tools', async () => {
+    const get = vi.fn(() => { throw new Error('not installed') })
+    const empty = await studyContext(services(get), agent, new Set(), members, '')
+    expect(get).not.toHaveBeenCalled()
+    expect(empty).not.toMatch(/dsh_tool|codex|Tasks|teammates/)
+    const unknown = await studyContext(services(get), agent, tools, members, '')
+    expect(unknown).toContain('Tasks unknown')
+    expect(unknown).toContain('state) unknown')
+  })
+})

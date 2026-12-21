@@ -12,6 +12,10 @@ Full access lets the selected agent use the credentials, files and network reach
 
 Lead turns, handoffs and teammates request English for replies, progress, tool explanations and notes. The shared tool catalog uses the English client titles. The language preference applies to future turns. Existing transcripts and user content stay intact.
 
+## Study lead context
+
+For an Antigravity lead in rswarm-study, each turn gets the current routes, up to four direct teammates with activity, task counts, note availability and short signatures for published team tools. The summary omits note text, task bodies and other conversations. The lead can use those tools directly and skip routine narration. Missing state stays unknown. Check a follow-up after a member returns to exercise the scoped agent registry. Keep normal skill discovery for other presets and child sessions.
+
 ## Tool discovery
 
 DSH 0.3.0-rc.4 uses ToolStep. Capture the owning agent's declarations once, share the permitted subset and pass the same step to host execution. Replaced definitions, a different agent or a different service cannot acquire the original turn's access. Keep the resolve API on hosts that expose it. A registry with neither API publishes no shared registry tools.
