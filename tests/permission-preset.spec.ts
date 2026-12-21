@@ -85,7 +85,7 @@ describe('Together auto-approval preset on a composed host', () => {
     expect(ctx.permissionPresets.catalog().options.map(option => option.value)).toEqual([
       'read-only', 'workspace-write', 'danger-full-access', 'auto-approve',
     ])
-    expect(ctx.permissionPresets.resolve('auto-approve').name).toBe('自动审批')
+    expect(ctx.permissionPresets.resolve('auto-approve').name).toBe('Auto Approve')
     const session = ctx.sessions.create(SessionId('preset-clean'))
     expect(readPermission(session, {}, ctx.permissionPresets)).toMatchObject({ preset: 'workspace-write', autoApprove: false })
     ctx.permissionPresets.set(session, 'auto-approve')
@@ -137,10 +137,10 @@ describe('Together auto-approval preset on a composed host', () => {
   it('keeps a same-label preset independent unless its ID is explicitly configured', async () => {
     const ctx = await boot([{ id: 'permission', config: { presets: {
       'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
-      'third-party': { name: '自动审批', sandbox: 'workspace-write', approval: 'ask' },
+      'third-party': { name: 'Auto Approve', sandbox: 'workspace-write', approval: 'ask' },
     } } }])
-    expect(ctx.permissionPresets.resolve('third-party').name).toBe('自动审批')
-    expect(ctx.permissionPresets.resolve('auto-approve').name).toBe('Together · 自动审批')
+    expect(ctx.permissionPresets.resolve('third-party').name).toBe('Auto Approve')
+    expect(ctx.permissionPresets.resolve('auto-approve').name).toBe('Together · Auto Approve')
     const session = ctx.sessions.create(SessionId('preset-label'))
     ctx.permissionPresets.set(session, 'third-party')
     expect(readPermission(session, {}, ctx.permissionPresets).autoApprove).toBe(false)

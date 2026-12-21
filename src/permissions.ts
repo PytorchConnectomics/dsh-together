@@ -53,6 +53,8 @@ export interface HarnessPermission {
   readonly network: boolean
   /** Preset the client selected, when a preset service is composed. */
   readonly preset?: string
+  /** A root session selected Full Access after its boot preset. */
+  readonly explicitLeadFullAccess?: true
   /** This Session's preset names the plugin's reviewer as its approval answerer. */
   readonly autoApprove: boolean
 }
@@ -144,7 +146,17 @@ export function readPermission(
 ): HarnessPermission {
   let sandbox: SandboxMode = defaults.sandbox ?? DEFAULT_SANDBOX
   let approval: ApprovalPolicy = defaults.approval ?? DEFAULT_APPROVAL
+  let sawBootPreset = false
+  let selectedFullAccess = false
   for (const event of session.snapshotEvents()) {
+    // The first preset is the boot default. A plain session/end-seed also
+    // appears on every restore, so only the durable fork offset is a boundary.
+    const logged = event as { type: string; data?: { preset?: unknown } }
+    if (logged.type === 'permission/preset') {
+      selectedFullAccess = sawBootPreset && event.seq >= session.inheritedEventCount
+        && logged.data?.preset === 'danger-full-access'
+      sawBootPreset = true
+    }
     if (event.type === 'sandbox/mode' && isSandboxMode(event.data.mode)) sandbox = event.data.mode
     else if (event.type === 'approval/policy' && isApprovalPolicy(event.data.policy)) approval = event.data.policy
   }
@@ -162,6 +174,10 @@ export function readPermission(
     approval,
     network: defaults.network ?? false,
     ...(preset === undefined ? {} : { preset }),
+    ...(selectedFullAccess && preset === 'danger-full-access' && sandbox === 'danger-full-access'
+      && approval === 'never' && session.header.parentSession === undefined
+      && session.header.origin !== 'subagent' && session.header.origin !== 'side'
+      ? { explicitLeadFullAccess: true as const } : {}),
     autoApprove: permitsAsk && preset !== undefined && autoApprovePresets.includes(preset),
   }
 }

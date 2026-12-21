@@ -207,10 +207,10 @@ export function logHandoffDeliverCard(
     type: 'tool-completed',
     id: nativeId,
     output: [
-      `已把交接上下文投递给 ${card.to}。`,
-      `策略 ${card.strategy} · 摘要 ${String(card.briefChars)} 字符 · 转录 ${String(card.transcriptBytes)} 字节`,
-      `接力目录 ${card.directory}`,
-      '完整投递提示词见本卡片参数。',
+      `Sent handoff context to ${card.to}.`,
+      `Strategy ${card.strategy} · Summary ${String(card.briefChars)} characters · Transcript ${String(card.transcriptBytes)} bytes`,
+      `Handoff directory ${card.directory}`,
+      'See the card arguments for the full handoff prompt.',
     ].join('\n'),
     isError: false,
     meta: {

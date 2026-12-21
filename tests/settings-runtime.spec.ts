@@ -193,7 +193,7 @@ describe('settings on external turns', () => {
         const directory = args[index + 1]!
         const manifest = JSON.parse(await readFile(join(directory, 'shared-tools.json'), 'utf8'))
         expect(manifest.tools.map((tool: { name: string }) => tool.name)).toEqual(['dsh_tool_present'])
-        expect(manifest.tools[0].title).toBe('交付文件')
+        expect(manifest.tools[0].title).toBe('Present files')
 
         const call = async (id: string, tool: string) => {
           const requests = join(directory, 'dsh-tool-requests')

@@ -10,6 +10,14 @@ import {
 import { recordOpenFile, drainOpenFiles, pruneSharedToolRequests } from '../src/shared-tools.ts'
 
 describe('unified prompt', () => {
+  it('keeps new, resumed and handed-off conversations in English', () => {
+    for (const prompt of [unifiedHandoffPrompt(false), unifiedHandoffPrompt(true), notesMechanismPrompt()]) {
+      expect(prompt).toContain('Use English for all replies')
+      expect(prompt).toContain('each tool call in English')
+      expect(prompt).not.toContain('Chinese')
+    }
+  })
+
   it('states the routing rules and names the active tools in English', () => {
     expect(unifiedHandoffPrompt(true)).toContain('dsh-federated-notes')
     expect(unifiedHandoffPrompt(true)).toContain('dsh_context_read')

@@ -816,7 +816,10 @@ describe('managed ACP provider', () => {
     { value: 'auto' }, { value: 'default' },
   ] }
 
-  it.each([false, true])('uses the Antigravity bypass flag only for an explicitly authorized member (resume: %s)', async resume => {
+  it.each([
+    { member: true, resume: false }, { member: true, resume: true },
+    { member: false, resume: false }, { member: false, resume: true },
+  ])('honors explicit Antigravity Full Access (member: $member, resume: $resume)', async ({ member, resume }) => {
     const f = fixture((frame, send) => {
       if (frame.method === 'initialize') send({ id: frame.id!, result: initialize })
       if (frame.method === 'session/new' || frame.method === 'session/load') {
@@ -824,10 +827,12 @@ describe('managed ACP provider', () => {
       }
       if (frame.method === 'session/prompt') send({ id: frame.id!, result: { stopReason: 'end_turn' } })
     }, ANTIGRAVITY_ACP)
-    await f.provider.runTurn({ ...f.request, memberBypass: true, allowSubagents: false,
-      customSystemPrompt: 'Member instructions',
+    await f.provider.runTurn({ ...f.request,
+      ...(member ? { memberBypass: true as const, allowSubagents: false } : {}),
+      customSystemPrompt: 'Session instructions',
       ...(resume ? { binding: { nativeSessionId: 'native-1', cursor: 2, updatedAt: new Date(0).toISOString() } } : {}),
-      permission: { ...f.request.permission, approval: 'never' },
+      permission: { ...f.request.permission, approval: 'never',
+        ...(member ? {} : { explicitLeadFullAccess: true as const, preset: 'danger-full-access' }) },
     })
     expect(f.spawn.mock.calls[0]?.[0].argv).toEqual([binaryPath, 'acp', '--dangerously-skip-permissions', '--add-dir', expect.any(String)])
     expect(f.sent.map(frame => frame.method)).toEqual(['initialize', resume ? 'session/load' : 'session/new', 'session/prompt'])
@@ -839,8 +844,13 @@ describe('managed ACP provider', () => {
       const f = fixture(() => {}, product)
       const permission = { ...f.request.permission, approval: 'never' as const }
       await expect(f.provider.runTurn({ ...f.request, permission, allowSubagents: false })).rejects.toThrow(/preset that can answer/u)
+      await expect(f.provider.runTurn({ ...f.request,
+        permission: { ...permission, preset: 'danger-full-access' } })).rejects.toThrow(/preset that can answer/u)
       for (const sandbox of ['read-only', 'workspace-write', 'danger-full-access'] as const) {
         if (product === ANTIGRAVITY_ACP && sandbox === 'danger-full-access') continue
+        await expect(f.provider.runTurn({ ...f.request,
+          permission: { ...permission, sandbox, explicitLeadFullAccess: true, preset: 'danger-full-access' },
+        })).rejects.toThrow(/cannot enforce|preset that can answer/u)
         await expect(f.provider.runTurn({ ...f.request, memberBypass: true, allowSubagents: false,
           permission: { ...permission, sandbox } })).rejects.toThrow(/cannot enforce|preset that can answer/u)
       }

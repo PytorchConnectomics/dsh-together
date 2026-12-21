@@ -278,12 +278,12 @@ describe('federated MCP server', () => {
     }
   })
 
-  it('exposes Chinese display titles and bilingual descriptions', async () => {
+  it('exposes English tool names, descriptions and parameter help', async () => {
     const directory = await tempWorkspace()
     await writeFile(join(directory, 'shared-tools.json'), JSON.stringify({ sessionId: 'sess-test', turnId: 'fixture-turn', tools: [
-      { name: 'dsh_tool_fake', title: '读取技能', description: '[DSH reader: dsh_skill_read]\nFake' },
+      { name: 'dsh_tool_fake', title: 'Read skill', description: '[DSH reader: dsh_skill_read]\nFake' },
       { name: 'dsh_skill_read', description: '[DSH reader: dsh_skill_read]\nDuplicate' },
-      { name: 'dsh_tool_present', title: '交付文件', description: 'Deliver', inputSchema: { type: 'object' } },
+      { name: 'dsh_tool_present', title: 'Present files', description: 'Deliver', inputSchema: { type: 'object' } },
     ] }))
     const server = await launch(directory, 'dsh_context_read,dsh_notes_read,dsh_skill_read,dsh_notes_append')
     try {
@@ -294,10 +294,10 @@ describe('federated MCP server', () => {
       for (const id of ['dsh_context_read', 'dsh_notes_read', 'dsh_skill_read']) {
         expect(tools.find(tool => tool.name === id)?.description?.startsWith(`[DSH reader: ${id}]\n`)).toBe(true)
       }
-      expect(tools.find(tool => tool.name === 'dsh_tool_present')).toMatchObject({ title: '交付文件', inputSchema: { type: 'object' } })
-      expect(tools.find(tool => tool.name === 'dsh_context_read')).toMatchObject({ title: '上下文读取' })
-      expect(tools.find(tool => tool.name === 'dsh_notes_append')).toMatchObject({ title: '笔记追加' })
-      expect(tools.find(tool => tool.name === 'dsh_context_read')?.description).toContain('上下文读取')
+      expect(tools.find(tool => tool.name === 'dsh_tool_present')).toMatchObject({ title: 'Present files', inputSchema: { type: 'object' } })
+      expect(tools.find(tool => tool.name === 'dsh_context_read')).toMatchObject({ title: 'Read context' })
+      expect(tools.find(tool => tool.name === 'dsh_notes_append')).toMatchObject({ title: 'Append note' })
+      expect(JSON.stringify(tools)).not.toMatch(/\p{Script=Han}/u)
     } finally {
       server.stop()
     }
@@ -309,7 +309,7 @@ describe('federated MCP server', () => {
     await mkdir(requestsDir)
     const server = await launch(directory, 'dsh_session_query')
     try {
-      expect((await server.request('tools/list')).result?.tools).toEqual([expect.objectContaining({ name: 'dsh_session_query', title: '会话查询' })])
+      expect((await server.request('tools/list')).result?.tools).toEqual([expect.objectContaining({ name: 'dsh_session_query', title: 'Query sessions' })])
       const args = { action: 'read', sessionId: 'target', role: 'user', cursor: 'opaque' }
       const call = server.request('tools/call', { name: 'dsh_session_query', arguments: args })
       let requestFile: string | undefined

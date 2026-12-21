@@ -172,7 +172,7 @@ describe('handoff summarize projector', () => {
     expect(results).toHaveLength(1)
     const resultMessage = (results[0] as unknown as { data: { message: { isError?: boolean; content: unknown[] } } }).data.message
     expect(resultMessage === undefined ? undefined : JSON.stringify(resultMessage.content))
-      .toContain('已把交接上下文投递给 codex')
+      .toContain('Sent handoff context to codex')
   })
 })
 

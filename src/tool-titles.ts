@@ -1,4 +1,40 @@
-/** Chinese display titles shared by the DSH locale and outgoing MCP catalog. */
+/** English titles shared by the client and outgoing MCP catalog. */
+export const enToolTitles = {
+  'tool.dsh_session_query': 'Query sessions',
+  'tool.dsh_context_read': 'Read context',
+  'tool.dsh_notes_read': 'Read notes',
+  'tool.dsh_notes_write': 'Rewrite notes',
+  'tool.dsh_notes_append': 'Append note',
+  'tool.dsh_open_file': 'Open file',
+  'tool.dsh_goal_update': 'Update goal',
+  'tool.dsh_skill_read': 'Read skill',
+  'tool.dsh_job_run': 'Start background job',
+  'tool.dsh_job_output': 'Read job output',
+  'tool.dsh_job_kill': 'Stop background job',
+  'tool.dsh_tool_present': 'Present files',
+  'tool.dsh_tool_list_team_members': 'List member templates',
+  'tool.dsh_tool_spawn_team_member': 'Start team member',
+  'tool.dsh_tool_get_team_member_output': 'Read member output',
+  'tool.dsh_tool_interrupt_team_member': 'Interrupt team member',
+  'tool.dsh_tool_get_team_member_template': 'View member template',
+  'tool.dsh_tool_manage_team_member_template': 'Manage member template',
+  'tool.dsh_tool_list_agents': 'View team roster',
+  'tool.dsh_tool_send_message': 'Send team message',
+  'tool.dsh_tool_wait_agent': 'Wait for team member',
+  'tool.dsh_tool_interrupt_agent': 'Interrupt team member',
+  'tool.dsh_tool_team_task_create': 'Create team task',
+  'tool.dsh_tool_team_task_list': 'List team tasks',
+  'tool.dsh_tool_team_task_get': 'View team task',
+  'tool.dsh_tool_team_task_update': 'Update team task',
+  'tool.dsh_tool_validate_dsh_ui': 'Validate UI',
+  'tool.dsh_tool_render_ui': 'Render UI',
+  'tool.dsh_tool_get_goal_plus': 'Read Goal Plus',
+  'tool.dsh_tool_create_goal_plus': 'Create Goal Plus',
+  'tool.dsh_tool_update_goal_plus': 'Update Goal Plus',
+  'tool.dsh_tool_submit_goal_plus_verification': 'Submit Goal Plus verdict',
+} as const
+
+/** Display titles for the Chinese DSH locale. */
 export const zhToolTitles = {
   'tool.dsh_session_query': '会话查询',
   'tool.dsh_context_read': '读取上下文',
@@ -37,5 +73,5 @@ export const zhToolTitles = {
 /** Metadata only for known bridge ids; other providers keep their own tool names. */
 export function sharedToolTitle(name: string): { title?: string } {
   const key = `tool.dsh_tool_${name}`
-  return Object.hasOwn(zhToolTitles, key) ? { title: zhToolTitles[key as keyof typeof zhToolTitles] } : {}
+  return Object.hasOwn(enToolTitles, key) ? { title: enToolTitles[key as keyof typeof enToolTitles] } : {}
 }

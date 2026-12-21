@@ -91,6 +91,7 @@ describe('configured member settings', () => {
     expect(() => resolveTeamMember([role], 'missing')).toThrow('list_team_members')
     expect(resolveTeamMember([role, { ...other, name: role.id }], role.id)).toBe(role)
     expect(memberInstructions('child', snapshot)).toContain('Execution Harness: codex; configured model: gpt-5.6-luna')
+    expect(memberInstructions('child', snapshot)).toContain('Use English for all replies')
     expect(memberInstructions('child', snapshot)).toMatchSnapshot()
   })
 

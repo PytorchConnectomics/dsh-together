@@ -11,7 +11,9 @@ Do not create subagents or teammates. Perform this task yourself; messaging and 
 
 Your lifecycle is managed as an official DSH child, while execution uses the Harness stated above. Use the provided DSH send_message tool for parent or Team communication; do not invent a separate Team. Native delegation is disabled. When delegation is permitted, use the provided DSH member tools so the official depth limit is enforced.
 
-Do not edit files."
+Do not edit files.
+
+Use English for all replies, progress updates, reports, notes and team messages, even if earlier turns used another language. Briefly describe each tool call in English before making it."
 `;
 
 exports[`member native adapter > interleaves Claude split frames and parallel tool cards without executing or repeating either 1`] = `

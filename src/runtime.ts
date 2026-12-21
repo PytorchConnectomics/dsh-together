@@ -2302,7 +2302,7 @@ export class FederatedHarnessRuntime extends Service {
         // 自动注入组不受共享开关约束。
         const path = String((request.arguments as { path?: unknown })?.path ?? '')
         recordOpenFile(sessionKey, path)
-        await writeFile(responsePath, `${JSON.stringify({ ok: true, text: '已在 DSH 中请求打开该文件' }, null, 2)}\n`, 'utf8')
+        await writeFile(responsePath, `${JSON.stringify({ ok: true, text: 'Requested that DSH open the file.' }, null, 2)}\n`, 'utf8')
         await rm(requestPath, { force: true }).catch(() => {})
         return
       }
@@ -2413,7 +2413,8 @@ export class FederatedHarnessRuntime extends Service {
       | undefined
     if (presets === undefined) return
     const remembered = readRemoteBridgeSettings(this.config.remoteSettingsPath).lastPermissionPreset
-    if (remembered === undefined || remembered === presets.current(session)) return
+    // Full Access must be selected in the session that will use it.
+    if (remembered === undefined || remembered === 'danger-full-access' || remembered === presets.current(session)) return
     try {
       presets.resolve(remembered)
     } catch (error: unknown) {

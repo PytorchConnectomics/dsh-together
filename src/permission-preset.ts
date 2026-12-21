@@ -3,7 +3,7 @@ import { Fiber, type Context } from '@deepseek-ai/cordis'
 import { AUTO_APPROVE_PRESET_ID, DEFAULT_APPROVAL, DEFAULT_SANDBOX } from './permissions.ts'
 
 const permissionPlugin = '@deepseek-ai/dsh-permission-presets'
-const label = '自动审批'
+const label = 'Auto Approve'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

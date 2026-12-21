@@ -32,6 +32,26 @@ describe('readPermission', () => {
     expect(readPermission(session, {}, presets)).toMatchObject({ autoApprove: false })
   })
 
+  it('requires a selection in the current root session for Antigravity Full Access', () => {
+    const full = { type: 'permission/preset', data: { preset: 'danger-full-access' } }
+    const boot = { type: 'permission/preset', data: { preset: 'workspace-write' } }
+    const restored = { type: 'session/end-seed' }
+    const read = (events: object[], header = {}, preset = 'danger-full-access', inheritedEventCount = 0) => readPermission(
+      { header, inheritedEventCount, snapshotEvents: () => events.map((e, seq) => ({ ...e, seq })) } as unknown as Parameters<typeof readPermission>[0],
+      { sandbox: 'danger-full-access', approval: 'never' }, { current: () => preset },
+    ).explicitLeadFullAccess
+    expect(read([full, restored])).toBeUndefined()
+    expect(read([boot, full])).toBe(true)
+    expect(read([boot, restored, full, restored])).toBe(true)
+    expect(read([boot, full, restored], {}, 'danger-full-access', 2)).toBeUndefined()
+    expect(read([boot, full, boot])).toBeUndefined()
+    expect(read([boot, full, { type: 'approval/policy', data: { policy: 'ask' } }])).toBeUndefined()
+    expect(read([boot, full], {}, 'custom')).toBeUndefined()
+    expect(read([boot, full], { parentSession: 'parent' })).toBeUndefined()
+    expect(read([boot, full], { origin: 'side' })).toBeUndefined()
+    expect(read([boot, full], { origin: 'subagent' })).toBeUndefined()
+  })
+
   it('keeps the deployment default when no preset service is composed', () => {
     const session = testSession('/tmp/federated-perm', 'perm-default')
     expect(readPermission(session)).toEqual({ sandbox: 'workspace-write', approval: 'ask', network: false, autoApprove: false })

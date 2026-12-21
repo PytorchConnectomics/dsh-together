@@ -179,7 +179,7 @@ export class ExternalSubagentProjector implements HarnessSidechainSink {
       if (activity === undefined || activity.kind !== 'started') return
       this.openChild(nativeId, {
         label: activity.agentPath.split('/').filter(Boolean).at(-1) ?? activity.agentPath,
-        prompt: `Codex 子代理 ${activity.agentPath}（线程 ${activity.agentThreadId}）`,
+        prompt: `Codex subagent ${activity.agentPath} (thread ${activity.agentThreadId})`,
       }, activity.agentThreadId)
     }
   }
@@ -532,7 +532,7 @@ export class ExternalSubagentProjector implements HarnessSidechainSink {
       if (final && state.rolloutRead === 0) {
         this.writeAssistant(state, [{
           type: 'text',
-          text: `（未在 Codex 线程存储中找到线程 ${thread} 的转录；此记录为只读投影的收尾标记。）`,
+          text: `No transcript was found for Codex thread ${thread}. End of the read-only view.`,
         }])
       }
       return
@@ -562,7 +562,7 @@ export class ExternalSubagentProjector implements HarnessSidechainSink {
           : item.text
         state.frames += 1
         state.session?.append('user/message', createUserMessage({
-          content: [{ type: 'text', text: `[子代理指令] ${text}` }],
+          content: [{ type: 'text', text: `[Subagent instructions] ${text}` }],
           source: { kind: 'user' },
         }), { surfaceOp: 'append' })
       } else if (item.kind === 'tool-call') {

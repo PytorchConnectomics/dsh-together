@@ -14,6 +14,7 @@
  * @module dsh-federated-harness/federated-mcp
  */
 
+import { ENGLISH_OUTPUT } from './response-language.ts'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +55,7 @@ export function unifiedHandoffPrompt(notes: boolean): string {
       : 'When you take over from another assistant, read the handoff context you were given before acting.',
     `When you need more of the shared conversation than your brief carries, page through it with the ${CONTEXT_TOOL} MCP tool instead of guessing.`,
     'Treat the workspace and Git state as the current truth.',
-    'Write user-facing text in Chinese, and describe each tool call with one short Chinese intent line before you make it.',
+    ENGLISH_OUTPUT,
   ].join(' ')
 }
 
@@ -70,7 +71,7 @@ export function notesMechanismPrompt(): string {
     'For substantive work, load dsh-federated-notes before the first checkpoint; keep progress in session notes, only verified reusable facts in project notes, and compact before capacity is exhausted.',
     'Before authorized delegation, load dsh-team-members. Use the available skill loader (dsh_skill_read on external routes); do not infer skill bodies from summaries.',
     'Use dsh_context_read when history is insufficient. Treat workspace and Git state as current truth.',
-    'Write user-facing text in Chinese; describe each tool call with one short Chinese intent line.',
+    ENGLISH_OUTPUT,
   ].join(' ')
 }
 

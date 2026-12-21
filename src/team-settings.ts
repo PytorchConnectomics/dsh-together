@@ -1,4 +1,5 @@
 /** Persisted member templates and immutable per-child instructions. */
+import { ENGLISH_OUTPUT } from './response-language.ts'
 import { z } from 'zod'
 import { HARNESS_IDS } from './harness-ids.ts'
 
@@ -161,5 +162,6 @@ export function memberInstructions(name: string, snapshot: TeamMemberSnapshot): 
       : 'Do not create subagents or teammates. Perform this task yourself; messaging and reporting remain available.',
     snapshot.member.harness === 'dsh' ? '' : 'Your lifecycle is managed as an official DSH child, while execution uses the Harness stated above. Use the provided DSH send_message tool for parent or Team communication; do not invent a separate Team. Native delegation is disabled. When delegation is permitted, use the provided DSH member tools so the official depth limit is enforced.',
     snapshot.member.instructions,
+    ENGLISH_OUTPUT,
   ].filter(Boolean).join('\n\n')
 }

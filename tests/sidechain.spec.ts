@@ -308,7 +308,7 @@ describe('Codex orchestrator children (rollout replay)', () => {
     const charter = child.snapshotEvents().filter(e => e.type === 'user/message').at(-1) as unknown as {
       data: { content: { text: string }[] }
     }
-    expect(charter.data.content[0]?.text).toContain('子代理指令')
+    expect(charter.data.content[0]?.text).toContain('Subagent instructions')
     const final = child.snapshotEvents().filter(e => e.type === 'assistant/message').at(-1) as unknown as {
       data: { message: { content: { text: string }[] } }
     }
@@ -367,7 +367,7 @@ describe('Codex orchestrator children (rollout replay)', () => {
     const last = child.snapshotEvents().filter(e => e.type === 'assistant/message').at(-1) as unknown as {
       data: { message: { content: { text: string }[] } }
     }
-    expect(last.data.message.content[0]?.text).toContain('未在 Codex 线程存储中找到线程')
+    expect(last.data.message.content[0]?.text).toContain('No transcript was found for Codex thread')
   })
 })
 
@@ -412,7 +412,7 @@ describe('deferred Codex children close at dispose', () => {
     const charter = child.snapshotEvents().filter(e => e.type === 'user/message').at(-1) as unknown as {
       data: { content: { text: string }[] }
     }
-    expect(charter.data.content[0]?.text).toContain('子代理指令')
+    expect(charter.data.content[0]?.text).toContain('Subagent instructions')
   })
 })
 

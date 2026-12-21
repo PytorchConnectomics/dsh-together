@@ -181,7 +181,7 @@ export function registerNativeNotesTools(ctx: {
   const scopeParam = {
     type: 'string',
     enum: ['session', 'project'],
-    description: '笔记范围：session（默认，当前会话）或 project（同工作区共享）/ Notes scope: session (default) or project.',
+    description: 'Notes scope: session (default) or project.',
   }
   const textOutput = {
     schema: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
@@ -193,14 +193,14 @@ export function registerNativeNotesTools(ctx: {
 
   disposers.push(ctx.tools.register({
     name: 'dsh_notes_read',
-    description: '读取跨 Harness 共享笔记（目标、决策、进展、下一步）及元数据。scope="project" 读项目级笔记；按字节分页（offset/limit，limit 上限 16384），query 按 `## ` 条目过滤（不区分大小写的子串，标题或正文命中即保留）。 / Read shared cross-harness notes with metadata; scope "project" reads project-level notes; pages by byte offset/limit (max 16384) and filters whole `## ` entries by a case-insensitive substring query.',
+    description: 'Read shared cross-harness notes with metadata; scope "project" reads project-level notes; pages by byte offset/limit (max 16384) and filters whole `## ` entries by a case-insensitive substring query.',
     parameters: {
       type: 'object',
       properties: {
         scope: scopeParam,
-        query: { type: 'string', description: '可选的不区分大小写子串；只返回标题或正文命中的 `## ` 条目 / Optional case-insensitive substring; keeps only `## ` entries whose heading or body matches.' },
-        offset: { type: 'number', description: '起始字节偏移（默认 0）/ Byte offset to read from (default 0).' },
-        limit: { type: 'number', description: '单次返回的最大字节数（默认 16384，clamp 到 256–16384）/ Maximum bytes to return (default 16384, clamped to 256–16384).' },
+        query: { type: 'string', description: 'Optional case-insensitive substring; keeps only `## ` entries whose heading or body matches.' },
+        offset: { type: 'number', description: 'Byte offset to read from (default 0).' },
+        limit: { type: 'number', description: 'Maximum bytes to return (default 16384, clamped to 256–16384).' },
       },
       required: [],
     },
@@ -252,10 +252,10 @@ export function registerNativeNotesTools(ctx: {
 
   disposers.push(ctx.tools.register({
     name: 'dsh_notes_write',
-    description: '整份重写共享笔记。上限 64 KiB；重写前先 dsh_notes_read。scope="project" 仅写已核验的长期事实，不写任务流水账。 / Replace the shared notes with your full updated version; read before rewriting. scope "project" for project-level.',
+    description: 'Replace the shared notes with your full updated version; read before rewriting. scope "project" for project-level.',
     parameters: {
       type: 'object',
-      properties: { content: { type: 'string', description: '完整的新版笔记内容 / Full replacement content.' }, scope: scopeParam },
+      properties: { content: { type: 'string', description: 'Full replacement content.' }, scope: scopeParam },
       required: ['content'],
     },
     output: textOutput,
@@ -281,12 +281,12 @@ export function registerNativeNotesTools(ctx: {
 
   disposers.push(ctx.tools.register({
     name: 'dsh_notes_append',
-    description: '向共享笔记追加一条带时间戳的条目。跨会话的长期事实/决策写项目笔记（scope=project），当前会话进展写会话笔记。 / Append a timestamped entry; durable cross-session facts go to project notes (scope=project).',
+    description: 'Append a timestamped entry; durable cross-session facts go to project notes (scope=project).',
     parameters: {
       type: 'object',
       properties: {
-        entry: { type: 'string', description: '要追加的条目内容 / Entry text.' },
-        heading: { type: 'string', description: '可选的小节标题 / Optional heading.' },
+        entry: { type: 'string', description: 'Entry text.' },
+        heading: { type: 'string', description: 'Optional heading.' },
         scope: scopeParam,
       },
       required: ['entry'],
