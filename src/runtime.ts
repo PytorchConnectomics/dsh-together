@@ -1,4 +1,4 @@
-import { isStudyLead, studyContext } from './study-context.ts'
+import { currentStudyRequest, isStudyLead, studyContext, studyToolArguments } from './study-context.ts'
 import { STUDY_OUTPUT } from './response-language.ts'
 import { SIDE_TOOL, sideContext, sidePrompt, sideToolEnabled } from './side-chat.ts'
 import { SharedToolEventMapper, SharedToolReceipts, recordSharedToolResult } from './shared-tool-results.ts'
@@ -453,6 +453,7 @@ export interface AlwaysSharedToolsOptions {
 
 /** Federated Harness controller mounted once in the DSH Host. */
 interface SharedToolTurn {
+  studyRequest?: string
   readonly lease: SharedToolLease
   readonly agent: Agent
   readonly directory: string
@@ -1562,7 +1563,15 @@ export class FederatedHarnessRuntime extends Service {
       this.ctx, payload.agent, toolTurn.lease.publishedTools, turnSettings.team?.members ?? [],
       join(handoffDirectory, NOTES_FILE), cwd ? workspaceProjectNotesFile(cwd, this.config.handoffRoot ?? DEFAULT_HANDOFF_ROOT) : undefined,
     ) : undefined
-    const customSystemPrompt = [configuredPrompt, side.brief, inventory].filter(Boolean).join('\n\n') || undefined
+    // Keep the changing roster next to the decision, including on resumed ACP sessions.
+    // The ordinary proposal preset never opts into passing through an operator request.
+    const direct = studyLead && selectedDshSections.some(section => section.trimStart().startsWith('<!-- dsh:lead-only -->'))
+    if (direct) toolTurn.studyRequest = ''
+    if (direct && !needsHandoff && state.selected.mode === 'default' && toolTurn.lease.publishedTools.has('spawn_team_member')) {
+      const text = currentStudyRequest(loggedMessages)
+      if (text) toolTurn.studyRequest = text
+    }
+    const customSystemPrompt = [configuredPrompt, side.brief, direct ? undefined : inventory].filter(Boolean).join('\n\n') || undefined
     const unifiedPrompt = studyLead ? STUDY_OUTPUT : needsHandoff ? unifiedHandoffPrompt(true) : notesMechanismPrompt()
     // Preparing a handoff may run a summarization turn on the source harness
     // first; it consumes steps of this same DSH turn, so it runs before the
@@ -1701,6 +1710,7 @@ export class FederatedHarnessRuntime extends Service {
       if (sink === undefined) return
       const message = event.message
       if (!payload.agent.inbox.nextStep.some(pending => pending.id === message.id)) return
+      if (toolTurn.studyRequest) toolTurn.studyRequest = ''
       const forwarding = (async () => {
         try {
           const images = await this.collectImages([message], payload.signal)
@@ -1746,7 +1756,10 @@ export class FederatedHarnessRuntime extends Service {
       const planExitNote = sharedPlanExitNote(state.selected.mode, harness, toolTurn.lease)
       const handoffInstructions = handoff === undefined ? ''
         : handoffV2ContextPrompt(handoffDirectory, handoff.envelope, federatedMcp?.tools.includes(CONTEXT_TOOL) === true)
-      const turnInstructions = imageNote + planExitNote
+      const studyHint = direct && inventory ? '\n\n' + inventory + (toolTurn.studyRequest
+        ? '\nFor a clear, authorized, shareable assignment call dsh_tool_spawn_team_member(member, task="@request") first. It passes this user message verbatim. Choose the route now. Use a scoped task if the message needs context or redaction. Honor requests to work directly.'
+        : '') : ''
+      const turnInstructions = imageNote + planExitNote + studyHint
       const prompt = (handoff?.prompt ?? userMessageText(modelMessages)) + turnInstructions
       // Only the instruction portions of the payload belong in diagnostics.
       const promptInstructions = [handoffInstructions, turnInstructions].filter(Boolean)
@@ -1844,6 +1857,7 @@ export class FederatedHarnessRuntime extends Service {
             if (!planExitLogged && !planEnterLogged
               && PLAN_ENTER_TOOLS[harness].includes(event.name)) {
               planEnterLogged = true
+              if (toolTurn.studyRequest) toolTurn.studyRequest = ''
               try {
                 payload.agent.session.append('plan/mode', { active: true })
                 this.ctx.logger.info(
@@ -2374,7 +2388,7 @@ export class FederatedHarnessRuntime extends Service {
       const controller = new AbortController()
       const outcome = await executeDshTool(this.ctx as unknown as ServiceLookup, {
         name: request.tool,
-        arguments: request.arguments ?? {},
+        arguments: studyToolArguments(request.tool, request.arguments ?? {}, turn.studyRequest),
         agent: turn.agent,
         // DSH 0.3 must dispatch against the same step that supplied the manifest.
         ...(request.source === 'session-bound' || turn.lease.admission instanceof StepAdmission

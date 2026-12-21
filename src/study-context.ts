@@ -80,3 +80,26 @@ export async function studyContext(
     .map(([name, args]) => 'dsh_tool_' + name + '(' + args + ')').join(' '))
   return lines.filter(Boolean).join('\n')
 }
+
+/** Only a single, direct, plain user message can be forwarded. Never scrape history. */
+export function currentStudyRequest(messages: readonly {
+  source: { kind: string }
+  content: readonly { type: string; text?: string }[]
+}[]): string | undefined {
+  const direct = messages.filter(m => m.source.kind !== 'runtime-context')
+  if (direct.length !== 1 || direct[0]?.source.kind !== 'user') return
+  const [block] = direct[0].content
+  if (direct[0].content.length !== 1 || block?.type !== 'text') return
+  const text = block.text?.trim()
+  if (!text || text.length > 8192 || text.startsWith('/') || text.startsWith('Process only my saved reply to ')) return
+  return text
+}
+
+/** Expand before DSH validates and logs the call. The member route and rights stay unchanged. */
+export function studyToolArguments(tool: string, args: unknown, current?: string): unknown {
+  if (current === undefined || tool !== 'spawn_team_member' || !args || typeof args !== 'object' || !('task' in args) || args.task !== '@request') return args
+  if (!current || ('contextMode' in args && args.contextMode !== 'default')) {
+    throw new Error('No shareable current request. Supply a self-contained task with only authorized details.')
+  }
+  return { ...args, task: current }
+}

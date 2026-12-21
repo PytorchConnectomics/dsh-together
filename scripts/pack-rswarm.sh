@@ -13,7 +13,7 @@ printf '%s\n' '{"compilerOptions":{"target":"es2024","jsx":"react-jsx"}}' > ../.
 node --input-type=module <<'JS'
 import {readFileSync, writeFileSync} from 'node:fs'
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-pkg.version += '-rswarm.5'
+pkg.version += '-rswarm.6'
 pkg.private = true
 for (const key of ['devDependencies', 'scripts', 'publishConfig', 'types', 'packageManager']) delete pkg[key]
 for (const entry of Object.values(pkg.exports)) if (typeof entry === 'object') delete entry.types

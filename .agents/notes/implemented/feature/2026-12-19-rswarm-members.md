@@ -31,3 +31,9 @@ The rswarm profile admits `dsh_session_query` both in the registry and in the ex
 Run `bash scripts/pack-rswarm.sh OUTPUT_DIRECTORY` from the checkout to make a private Web tarball with npm and Node. This runtime build omits type declarations. The regular build still emits them. Run the ACP provider, member, permission and ToolStep tests. The legacy session tests use the DSH session API at 07a4a1713a. Check the released Web host separately with local stand-ins for the lead and member. List team templates over MCP, spawn a member, retrieve its answer and check its file in the scratch workspace.
 
 Test the same conversation after a restart and check that a fresh one retains the deployment default. Stop if a lead receives bypass without selecting Full Access, a member loses its requested permissions or the published team controls are missing. Recheck before any host upgrade and by 2027-01-02 if the signed-in trial is pending.
+
+## Trusted Study dispatch
+
+The marked lead persona uses the current turn for its roster and tool signatures. A lead that can share the exact request may pass `task="@request"` to `spawn_team_member`. Together expands it before the regular tool pipeline so the route and permission checks see the full assignment. The source is a single plain user message on this turn. No history lookup occurs. Mixed messages, attachments, handoff, feedback, plan mode, steering and isolated review require an explicit brief.
+
+Use an offline lead and a worker in a disposable checkout. Check that the worker receives the original assignment, runs the check and commits the fix. The model's report alone cannot establish that the change landed.

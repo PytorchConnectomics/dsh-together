@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { describe, expect, it, vi } from 'vitest'
-import { isStudyLead, studyContext } from '../src/study-context.ts'
+import { currentStudyRequest, isStudyLead, studyContext, studyToolArguments } from '../src/study-context.ts'
 import { systemPromptFor } from '../src/system-prompts.ts'
 import { STUDY_OUTPUT } from '../src/response-language.ts'
 import { NOTES_SKILL_MARKDOWN, TEAM_SKILL_MARKDOWN } from '../src/federated-mcp.ts'
@@ -91,5 +91,38 @@ describe('Study turn context', () => {
     const unknown = await studyContext(services(get), agent, tools, members, '')
     expect(unknown).toContain('Tasks unknown')
     expect(unknown).toContain('state) unknown')
+  })
+})
+
+describe('single-request dispatch', () => {
+  const message = (kind: string, text = 'check the patch, fix it and run tests') =>
+    ({ source: { kind }, content: [{ type: 'text', text }] })
+  const args = { member: 'r0', task: '@request' }
+
+  it('passes the operator text without the workspace reminder or a diagnostic rewrite', () => {
+    const input = message('user')
+    const text = currentStudyRequest([input, message('runtime-context', 'excluded')])
+    expect(studyToolArguments('spawn_team_member', args, text)).toEqual({ member: 'r0', task: input.content[0]?.text })
+    expect(args.task).toBe('@request')
+  })
+
+  it('excludes mixed turns, attachments, replies, internal instructions and large messages', () => {
+    const user = message('user')
+    for (const batch of [
+      [], [user, user], [user, message('agent-message')], [message('runtime-context')],
+      [message('agent-message')], [message('rswarm-feedback')], [message('user', '/help')],
+      [message('user', 'Process only my saved reply to H1/v1 in English.')],
+      [message('user', 'a'.repeat(8193))], [{...user, content: [{type: 'image'}]}],
+      [{...user, content: [...user.content, {type: 'file'}]}],
+    ]) expect(currentStudyRequest(batch)).toBeUndefined()
+  })
+
+  it('never substitutes on an isolated launch, a different tool, or an unconfigured session', () => {
+    expect(() => studyToolArguments('spawn_team_member', args, '')).toThrow(/self-contained/)
+    expect(() => studyToolArguments('spawn_team_member', {...args, contextMode:'task-only'}, 'secret')).toThrow(/self-contained/)
+    expect(studyToolArguments('spawn_team_member', args)).toBe(args)
+    expect(studyToolArguments('send_message', args, 'secret')).toBe(args)
+    const custom = {...args, task:'check this file'}
+    expect(studyToolArguments('spawn_team_member', custom, 'secret')).toBe(custom)
   })
 })
