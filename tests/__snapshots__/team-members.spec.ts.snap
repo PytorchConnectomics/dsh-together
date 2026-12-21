@@ -5,7 +5,7 @@ exports[`configured member settings > resolves exact names but requires an id fo
 
 Execution Harness: codex; configured model: gpt-5.6-luna. DSH owns orchestration, not your native Harness identity. Report this as the configured route, not independent provider attestation.
 
-Work on the delegated task. The working directory and files are shared; respect the assigned write scope. Return findings to the lead; the lead consolidates project notes.
+Finish the delegated task within the assigned write scope. Files are shared. For a requested change, make it and check the outcome. The lead consolidates project notes.
 
 Do not create subagents or teammates. Perform this task yourself; messaging and reporting remain available.
 
@@ -13,7 +13,7 @@ Your lifecycle is managed as an official DSH child, while execution uses the Har
 
 Do not edit files.
 
-Use English for all replies, progress updates, reports, notes and team messages, even if earlier turns used another language. Briefly describe each tool call in English before making it."
+Use English for all replies, progress updates, reports, notes and team messages, even if earlier turns used another language. Skip routine tool narration. Report the result with evidence or the specific blocker."
 `;
 
 exports[`member native adapter > interleaves Claude split frames and parallel tool cards without executing or repeating either 1`] = `
