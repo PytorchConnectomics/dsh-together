@@ -14,7 +14,7 @@ Lead turns, handoffs and teammates request English for replies, progress, tool e
 
 ## Study lead context
 
-For an Antigravity lead in rswarm-study, each turn gets the current routes, up to four direct teammates with activity, task counts, note availability and short signatures for published team tools. The summary omits note text, task bodies and other conversations. The lead can use those tools directly and skip routine narration. Missing state stays unknown. Check a follow-up after a member returns to exercise the scoped agent registry. Keep normal skill discovery for other presets and child sessions.
+For an Antigravity lead in rswarm-study, each turn gets the current routes, up to four direct teammates with activity, task counts, note availability and short signatures for published team tools. The summary omits note text, task bodies and other conversations. The lead can use those tools directly and skip routine narration. Both managed skill descriptions skip routine study turns with a summary so the native skill catalog agrees with the lead prompt. Missing state stays unknown. Check a follow-up after a member returns to exercise the scoped agent registry. Keep normal skill discovery for other presets and child sessions.
 
 ## Tool discovery
 

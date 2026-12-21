@@ -32,7 +32,7 @@ async function availability(path: string | undefined): Promise<string> {
 
 // Only short call signatures of enabled tools. Full schemas remain available on demand.
 const calls = {
-  spawn_team_member: 'member,task', send_message: 'agent=name,message', get_team_member_output: 'id',
+  spawn_team_member: 'member,task', send_message: 'agent,message', get_team_member_output: 'id',
   list_team_members: '', list_agents: '', team_task_list: '',
 }
 
@@ -41,7 +41,7 @@ export async function studyContext(
   ctx: Context, agent: Agent, tools: ReadonlySet<string>, members: readonly Member[],
   sessionNotes: string, projectNotes?: string,
 ): Promise<string> {
-  const lines = ['DSH turn start. Use these facts directly. Refresh only missing or changed state.']
+  const lines = ['DSH turn start. Pass named string arguments. Use the teammate name for agent and child ID for id.']
   const keys: string[] = []
   if (tools.has('list_agents')) keys.push('subagentCatalog')
   if (tools.has('team_task_list')) keys.push('agentTeam')
@@ -75,7 +75,7 @@ export async function studyContext(
       : tasks.length + ' total, ' + tasks.filter(t => t.status !== 'completed').length + ' open'))
   }
   const [session, project] = await Promise.all([availability(sessionNotes), availability(projectNotes)])
-  lines.push('Notes session ' + session + ', project ' + project + '. Only for gaps use dsh_notes_read(scope,query) or dsh_context_read(offset,limit).')
+  lines.push('Notes session ' + session + ', project ' + project + '. Only for gaps use dsh_notes_read(scope=session|project,query) or dsh_context_read(offset?,limit?) with byte counts.')
   lines.push(Object.entries(calls).filter(([name]) => tools.has(name))
     .map(([name, args]) => 'dsh_tool_' + name + '(' + args + ')').join(' '))
   return lines.filter(Boolean).join('\n')

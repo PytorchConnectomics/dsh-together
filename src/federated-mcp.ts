@@ -133,7 +133,7 @@ export async function materializeUnifiedSkill(skillPath: string): Promise<'writt
  */
 export const NOTES_SKILL_MARKDOWN = `---
 name: dsh-federated-notes
-description: Maintain compact DSH session checkpoints and curated project knowledge. Use proactively during substantive work, handoff, recovery, or notes-capacity warnings when dsh_notes tools are available; skip trivial stateless replies.
+description: Skip routine rswarm-study turns with a DSH turn summary. Use for checkpoint writes, project curation, recovery, handoff or notes capacity warnings.
 ---
 
 ${SKILL_MANAGED_MARKER}
@@ -175,7 +175,7 @@ export async function materializeNotesSkill(skillPath: string): Promise<'written
 /** Managed workflow for configured cross-Harness members. */
 export const TEAM_SKILL_MARKDOWN = `---
 name: dsh-team-members
-description: Use configured DSH team members for explicitly authorized delegation, parallel work, follow-up, and result verification across Harnesses. Manage saved role templates only on explicit user request.
+description: Skip routine rswarm-study turns with a DSH turn summary. Use for authorized DSH delegation without a summary, advanced team operations or explicit template management.
 ---
 
 ${SKILL_MANAGED_MARKER}
@@ -186,7 +186,7 @@ Only call get_team_member_template or manage_team_member_template when the user 
 
 ## Choose and assign
 
-Keep the immediate blocking task local. Delegate only a bounded independent task that advances the user's request. Call list_team_members (dsh_tool_list_team_members on a bridge) and follow hasMore/nextCursor. These are configured templates, not running agents. Choose by description and route; copy the exact id into spawn_team_member.member. A unique exact display name is accepted, but duplicate names require an id. Never guess ids or silently substitute a different Harness/model.
+Keep the immediate blocking task local. Delegate only a bounded independent task that advances the user's request. Use the routes in the current DSH turn summary when supplied. If missing or stale, call list_team_members (dsh_tool_list_team_members on a bridge) and follow hasMore/nextCursor. These are configured templates, not running agents. Choose by description and route; copy the exact id into spawn_team_member.member. A unique exact display name is accepted, but duplicate names require an id. Never guess ids or silently substitute a different Harness/model.
 
 Write a self-contained task with objective, required context, owned files, excluded files, checks and expected deliverables. Tell writers they share the workspace and must preserve others' changes. Read-only tasks must say so. Do not overlap write scopes. A spawned task must not merely repeat your own work.
 

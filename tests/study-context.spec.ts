@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { isStudyLead, studyContext } from '../src/study-context.ts'
 import { systemPromptFor } from '../src/system-prompts.ts'
 import { STUDY_OUTPUT } from '../src/response-language.ts'
+import { NOTES_SKILL_MARKDOWN, TEAM_SKILL_MARKDOWN } from '../src/federated-mcp.ts'
 
 const session = {}
 const agent = { session } as Agent
@@ -36,6 +37,10 @@ describe('Study turn context', () => {
     expect(lead).toContain('Keep my persona.')
     expect(lead).not.toContain('load dsh-')
     expect(STUDY_OUTPUT).toContain('Skip routine tool narration')
+    expect(STUDY_OUTPUT).toContain('Skip skill files, schema JSON')
+    for (const skill of [NOTES_SKILL_MARKDOWN, TEAM_SKILL_MARKDOWN]) {
+      expect(skill).toContain('description: Skip routine rswarm-study turns with a DSH turn summary.')
+    }
   })
 
   it('refreshes chat-local state, excludes arbitrary text, and caps the roster while retaining running agents', async () => {
@@ -58,7 +63,7 @@ describe('Study turn context', () => {
       expect(first).toContain('+4 unlisted')
       expect(first).toContain('2 total, 1 open')
       expect(first).toContain('session empty, project available')
-      expect(first).toContain('dsh_tool_send_message(agent=name,message)')
+      expect(first).toContain('dsh_tool_send_message(agent,message)')
       expect(first).not.toMatch(/private|unrelated|get_team_member_output/)
       expect(first.length).toBeLessThan(1000)
       tasks.length = catalog.length = 0
