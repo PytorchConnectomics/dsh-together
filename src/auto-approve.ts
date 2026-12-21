@@ -344,6 +344,8 @@ export interface AutoApproveRequest {
   readonly dshTool?: boolean
   /** A mandatory host gate accepts only an exact listed id or a review decision. */
   readonly requireExactToolGrant?: boolean
+  /** The live member template authorizes Full Access for this registry call. */
+  readonly fullAccessMember?: true
   readonly bridgeRead?: ReadRule
   readonly session: Session
   readonly toolName: string
@@ -622,7 +624,15 @@ export class AutoApproveReviewer {
     const settings = await this.store.read()
     request.signal?.throwIfAborted()
     const permission = this.permission(request.session)
-    if (permission.approval === 'never') return { decision: 'deny', reason: 'This session cannot request approval.' }
+    // An exact, preapproved registry call needs no interactive request. Keep
+    // native requests, pattern matches and model review out of this path.
+    if (permission.approval === 'never') {
+      const preapproved = permission.sandbox === 'danger-full-access'
+        && (permission.explicitLeadFullAccess === true || request.fullAccessMember === true)
+        && request.dshTool === true && request.requireExactToolGrant === true
+        && settings.allowedDshTools.includes(request.toolName)
+      if (!preapproved) return { decision: 'deny', reason: 'This session cannot request approval.' }
+    }
     const action = request.action === undefined || request.action === ''
       ? sharedToolReviewAction(request.session, request.toolName, request.callId) ?? reviewSubjectAction(request.session, request.callId)
       : request.action

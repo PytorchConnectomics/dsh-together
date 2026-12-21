@@ -906,7 +906,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       const memberWithoutApproval = agent !== undefined && memberMode !== undefined && memberMode !== 'auto-approve'
         && readPermission(agent.session).approval === 'never'
       const escalation = (exec.arguments as { sandbox_permissions?: unknown } | undefined)?.sandbox_permissions
-      if (memberWithoutApproval && (required || decision.kind === 'ask' || escalation !== undefined)) {
+      const fullAccessMember = memberWithoutApproval && memberMode === 'danger-full-access' && unclassified
+      if (memberWithoutApproval && ((required && !fullAccessMember) || decision.kind === 'ask' || escalation !== undefined)) {
         return { kind: 'deny', reason: 'This member cannot request approval.' }
       }
       if (decision.kind === 'ask' && !required) return decision
@@ -915,7 +916,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!required && !effectful && !networkTool) return decision
       const settings = await autoApproveStore.read()
       const requiredGate = required || (networkTool && !settings.network)
-      if (memberWithoutApproval && (requiredGate || effectful)) {
+      if (memberWithoutApproval && !fullAccessMember && (requiredGate || effectful)) {
         // The official file tools enforce the selected sandbox at the provider.
         const fileWrite = exec.name === 'write' || exec.name === 'edit' || exec.name === 'apply_patch'
         const shell = memberMode === 'danger-full-access' && (exec.name === 'bash' || exec.name === 'pwsh')
@@ -935,6 +936,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         toolName: exec.name,
         dshTool: true,
         ...(unclassified ? { requireExactToolGrant: true } : {}),
+        ...(fullAccessMember ? { fullAccessMember: true as const } : {}),
         callId: String(exec.callId),
         action: actionText(exec.arguments, Infinity),
         reason: (decision.kind === 'ask' ? decision.reason : undefined) ?? `a gated ${exec.name} call is about to run`,

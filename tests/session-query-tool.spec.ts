@@ -56,14 +56,18 @@ describe('session query', () => {
     await expect(querySessions(source, caller, { ...args, role: 'all', cursor: page.nextCursor }, signal)).rejects.toThrow('Cursor does not match')
   })
 
-  it('reads and paginates across working directories without returning storage information', async () => {
+  it('keeps exact-id reads and subsequent pages in the caller workspace', async () => {
     const source = fixture()
     const history = [event(0, user('older')), event(1, user('newer')), event(2, user('after anchor'))]
     source.readSession.mockResolvedValue({ session: other, events: history })
     const args = { action: 'read', sessionId: other.id, limit: 1 }
-    const page = JSON.parse(await querySessions(source, { id: caller.id, version: caller.version, isSeeded: false, createdAt: 0 }, { ...args, throughSeq: 1 }, signal))
+    await expect(querySessions(source, caller, args, signal)).rejects.toThrow('Session unavailable')
+    await expect(querySessions(source, { id: caller.id, version: caller.version, isSeeded: false, createdAt: 0 }, args, signal)).rejects.toThrow('Session unavailable')
+    const local = { ...caller, cwd: other.cwd }
+    const page = JSON.parse(await querySessions(source, local, { ...args, throughSeq: 1 }, signal))
     expect(page).toEqual({ sessionId: other.id, items: [{ seq: 1, role: 'user', offset: 0, text: 'newer' }], nextCursor: expect.any(String) })
-    expect(JSON.parse(await querySessions(source, caller, { ...args, cursor: page.nextCursor }, signal))).toEqual({
+    await expect(querySessions(source, caller, { ...args, cursor: page.nextCursor }, signal)).rejects.toThrow('Session unavailable')
+    expect(JSON.parse(await querySessions(source, local, { ...args, cursor: page.nextCursor }, signal))).toEqual({
       sessionId: other.id, items: [{ seq: 0, role: 'user', offset: 0, text: 'older' }],
     })
   })

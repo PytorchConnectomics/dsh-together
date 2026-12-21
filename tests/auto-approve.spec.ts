@@ -455,6 +455,29 @@ describe('AutoApproveReviewer', () => {
     expect(await reviewer.authorize({ session, toolName: 'skill', dshTool: true })).toMatchObject({ decision: 'deny' })
   })
 
+  it('uses only exact registry grants in Full Access and honors explicit denials', async () => {
+    const session = testSession('/tmp/federated-review', 'research')
+    const preset = 'danger-full-access'
+    session.append('permission/preset', { preset: 'workspace-write' })
+    session.append('sandbox/mode', { mode: preset })
+    session.append('approval/policy', { policy: 'never' })
+    const reviewer = reviewerFor(settingsStore({ enabled: false, allowedDshTools: ['list_agents', 'team_task_list', 'dsh_session_query'],
+      denyList: ['forbidden'], allowList: ['unlisted'] }), { preset })
+    const request = { session, toolName: 'team_task_list', dshTool: true, requireExactToolGrant: true }
+    expect(await reviewer.decide(request)).toBe('deny')
+    expect(await reviewer.decide({ ...request, fullAccessMember: true })).toBe('allow')
+    session.append('permission/preset', { preset })
+    for (const toolName of ['list_agents', 'team_task_list', 'dsh_session_query']) {
+      expect(await reviewer.decide({ ...request, toolName })).toBe('allow')
+    }
+    expect(await reviewer.decide({ ...request, action: 'forbidden' })).toBe('deny')
+    expect(await reviewer.decide({ ...request, toolName: 'unlisted' })).toBe('deny')
+    expect(await reviewer.decide({ ...request, dshTool: false })).toBe('deny')
+    expect(await reviewer.decide({ ...request, requireExactToolGrant: false })).toBe('deny')
+    session.append('sandbox/mode', { mode: 'read-only' })
+    expect(await reviewer.decide({ ...request, fullAccessMember: true })).toBe('deny')
+  })
+
   it('finds a review that ran before this process started', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-federated-audit-'))
     roots.push(directory)

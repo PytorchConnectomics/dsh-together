@@ -16,6 +16,12 @@ Lead turns, handoffs and teammates request English for replies, progress, tool e
 
 DSH 0.3.0-rc.4 uses ToolStep. Capture the owning agent's declarations once, share the permitted subset and pass the same step to host execution. Replaced definitions, a different agent or a different service cannot acquire the original turn's access. Keep the resolve API on hosts that expose it. A registry with neither API publishes no shared registry tools.
 
+## Registry permissions and session history
+
+Under Full Access, the native process flag and permissions for DSH tools are separate. Together checks the saved exact registry grant before declining an unavailable approval request. The deny list still wins, and neither an action pattern nor a model verdict can grant a call with approvals disabled. A configured member must also have a Full Access template. Keep the task-only and delegation guards in place.
+
+The rswarm profile admits `dsh_session_query` both in the registry and in the exact grant list. It configures DSH's SQLite search backend to open in memory on the first search. This fork limits both search and direct reads by ID to the caller's workspace. Test a fresh chat, a restored conversation, a real search hit in a scratch workspace and an unavailable ID from a different workspace.
+
 ## Build and checks
 
 Run `bash scripts/pack-rswarm.sh OUTPUT_DIRECTORY` from the checkout to make a private Web tarball with npm and Node. This runtime build omits type declarations. The regular build still emits them. Run the ACP provider, member, permission and ToolStep tests. The legacy session tests use the DSH session API at 07a4a1713a. Check the released Web host separately with local stand-ins for the lead and member. List team templates over MCP, spawn a member, retrieve its answer and check its file in the scratch workspace.
