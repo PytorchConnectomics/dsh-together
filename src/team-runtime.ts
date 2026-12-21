@@ -326,7 +326,7 @@ export class ConfiguredMembers {
     })
     if (snapshot.contextMode !== 'task-only') agent.ctx.inject(['systemPrompt'], scope => {
       scope.effect(() => scope.systemPrompt.section({ name: 'federated-member', order: 90, interpolate: false,
-        text: () => [systemPromptFor(readRemoteBridgeSettings(), member.harness), memberInstructions(String(agent.id), snapshot)].filter(Boolean).join('\n\n'),
+        text: () => [systemPromptFor(readRemoteBridgeSettings(), member.harness, { teamMember: true }), memberInstructions(String(agent.id), snapshot)].filter(Boolean).join('\n\n'),
       }))
     })
     await this.runtime.select(agent, member.harness, 'default', member.model, false, member.effort)

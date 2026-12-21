@@ -151,6 +151,8 @@ export interface ComposeSystemPromptOptions {
   readonly dshSections?: readonly string[]
   /** A bounded live inventory replaces routine skill discovery for the study lead. */
   readonly studyLead?: boolean
+  /** Children get their own immutable task and role. */
+  readonly teamMember?: boolean
 }
 
 /**
@@ -480,11 +482,18 @@ export function systemPromptFor(
   const dshSections = harness === 'dsh'
     ? []
     : (options?.dshSections ?? []).map(text => text.trim()).filter(text => text !== '')
+  // A deployment persona can be selected for an entire provider. A teammate
+  // using the same provider must not inherit instructions to dispatch itself.
+  const sections = options?.teamMember
+    ? dshSections.filter(text => !text.startsWith('<!-- dsh:lead-only -->'))
+    : dshSections
   const parts = [
-    options?.studyLead
-      ? COLLABORATION_SYSTEM_PROMPT.replace(SKILL_GUIDANCE, '- Keep session checkpoints compact. Save only verified reusable facts in project notes. Read all pages before rewriting notes.')
-      : COLLABORATION_SYSTEM_PROMPT.trim(),
-    ...dshSections,
+    options?.teamMember
+      ? COLLABORATION_SYSTEM_PROMPT.replace(SKILL_GUIDANCE, '- Return task evidence to the lead. The lead owns project notes.')
+      : options?.studyLead
+        ? COLLABORATION_SYSTEM_PROMPT.replace(SKILL_GUIDANCE, '- Keep session checkpoints compact. Save only verified reusable facts in project notes. Read all pages before rewriting notes.')
+        : COLLABORATION_SYSTEM_PROMPT.trim(),
+    ...sections,
     sharedCustom,
     ownCustom,
   ].filter(text => text !== '')

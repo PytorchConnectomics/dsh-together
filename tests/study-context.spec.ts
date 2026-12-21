@@ -25,7 +25,16 @@ function services(getProjections: () => unknown) {
 }
 
 describe('Study turn context', () => {
-  it('keeps skill guidance for other presets, providers, side chats and teammates', () => {
+  it('keeps dispatch instructions out of a worker on the same provider', () => {
+    const dshSections = ['<!-- dsh:lead-only -->\nDelegate first.', 'Preserve frozen evidence.']
+    const worker = systemPromptFor({}, 'antigravity', { teamMember: true, dshSections })
+    expect(worker).not.toContain('Delegate first.')
+    expect(worker).not.toContain('load dsh-')
+    expect(worker).toContain('Preserve frozen evidence.')
+    expect(systemPromptFor({}, 'antigravity', { studyLead: true, dshSections })).toContain('Delegate first.')
+  })
+
+  it('keeps normal skill guidance outside the study lead', () => {
     const header = { agentPreset: 'rswarm-study' }
     expect(isStudyLead(header, 'antigravity')).toBe(true)
     expect(isStudyLead(header, 'claude')).toBe(false)

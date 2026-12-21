@@ -2065,7 +2065,7 @@ export class FederatedHarnessRuntime extends Service {
       const continuation = source?.kind === 'federated-background' ? source.continuation : undefined
       const selectedDshSections = await this.externalSections(agent, settings.dshPromptSections, harness)
       const customSystemPrompt = [
-        systemPromptFor(settings, harness, { dshSections: selectedDshSections }),
+        systemPromptFor(settings, harness, { dshSections: selectedDshSections, teamMember: true }),
         memberInstructions(String(agent.id), snapshot),
       ].filter(Boolean).join('\n\n')
       const { model, effort } = snapshot.member
